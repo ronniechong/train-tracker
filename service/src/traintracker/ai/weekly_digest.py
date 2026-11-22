@@ -44,7 +44,7 @@ class LineStats:
 class WeeklyStats:
     week_start: date
     week_end: date
-    days_covered: int  # out of 7 -- honest partial-window reporting (cold start / gap days)
+    days_covered: int  # out of 7 -- days with recorded outcomes, not just a partition file
     on_time_count: int
     late_count: int
     cancelled_count: int
@@ -74,10 +74,12 @@ def aggregate_weekly_stats(
     # toward the network-wide totals above but can't be attributed to a
     # line, so they're skipped here rather than fabricating a bucket.
     by_line: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0])
+    dates_with_outcomes: set[str] = set()
 
     for event in window.events:
         if event.status == "undetermined_gap":
             continue
+        dates_with_outcomes.add(event.service_date)
         if event.status == "on_time":
             on_time_count += 1
             if event.route_id is not None:
@@ -108,7 +110,7 @@ def aggregate_weekly_stats(
     return WeeklyStats(
         week_start=week_start,
         week_end=week_end,
-        days_covered=len(window.days_covered),
+        days_covered=sum(d.isoformat() in dates_with_outcomes for d in window.days_covered),
         on_time_count=on_time_count,
         late_count=late_count,
         cancelled_count=cancelled_count,

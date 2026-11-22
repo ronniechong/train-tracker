@@ -25,6 +25,10 @@ leak multiple observations of the SAME trip across train and test,
 inflating apparent accuracy. The last `--test-days` calendar days
 (chronologically) become the test set.
 
+Data gate: at least `--min-days` service_dates must have labelled examples.
+The eval gate can't catch a hollowed-out window, because the held-out days
+are simply the last ones that have data.
+
 Eval gate: the model's MAE on the test set must beat the naive baseline
 ("final delay = current delay, unchanged") or no model file is written --
 this feature is not trusted until it demonstrably beats doing nothing.
@@ -66,6 +70,7 @@ EXCLUDED_STATUSES = {"cancelled", "undetermined_gap"}
 # variation in one feature) without meaningfully biasing a well-
 # conditioned fit.
 RIDGE_EPSILON = 1e-6
+DEFAULT_MIN_DAYS = 14
 PER_ROUTE_MIN_EXAMPLES = 500
 PER_ROUTE_SHRINKAGE = 5000.0
 BASELINE_FALLBACK_MIN_EXAMPLES = 50
@@ -97,6 +102,10 @@ def join_observations_with_labels(
             continue
         joined.append(LabelledObservation(observation=observation, final_delay_s=final_delay_s))
     return joined
+
+
+def labelled_day_count(examples: list[LabelledObservation]) -> int:
+    return len({e.observation.service_date for e in examples})
 
 
 def split_by_service_date(
@@ -273,6 +282,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--history-dir", required=True, type=Path)
     parser.add_argument("--days", type=int, default=19, help="Trailing days to read, ending yesterday")
+    parser.add_argument(
+        "--min-days", type=int, default=DEFAULT_MIN_DAYS,
+        help="Refuse to train with fewer days that have labelled examples",
+    )
     parser.add_argument("--test-days", type=int, default=4, help="Most recent N days held out for eval")
     parser.add_argument("--model-out", type=Path, default=Path("/data/ai/delay_model.json"))
     parser.add_argument("--metrics-out", type=Path, default=Path("/archive-state/metrics/delay_model.prom"))
@@ -288,7 +301,7 @@ def main() -> int:
     completions_window = store.read_completion_events(service_dates)
 
     print(
-        f"Observation days covered: {len(observations_window.days_covered)}/{args.days} "
+        f"Observation partitions readable: {len(observations_window.days_covered)}/{args.days} "
         f"(missing: {[d.isoformat() for d in observations_window.days_missing]})"
     )
     print(f"Raw observations: {len(observations_window.events)}")
@@ -298,6 +311,12 @@ def main() -> int:
         list(observations_window.events), list(completions_window.events)
     )
     print(f"Labelled examples (joined, excluded cancelled/undetermined_gap): {len(examples)}")
+
+    usable_days = labelled_day_count(examples)
+    print(f"Days with labelled examples: {usable_days}/{args.days}")
+    if usable_days < args.min_days:
+        print(f"[FAIL] fewer than {args.min_days} days with data -- no model written")
+        return 1
 
     train, test = split_by_service_date(examples, args.test_days)
     print(f"Train: {len(train)} examples, Test: {len(test)} examples")

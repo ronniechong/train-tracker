@@ -19,6 +19,7 @@ import uvicorn
 from prometheus_client import start_http_server
 
 from ..gateway.client import API_KEY_ENV, Feed, GatewayClient
+from ..gtfs.fetch import REFRESH_SUCCESS_MARKER
 from ..gtfs.pinning import PinManifest
 from ..gtfs.repin import SnapshotSelector
 from ..gtfs.schedule_cache import PinnedScheduleCache
@@ -80,6 +81,7 @@ async def main() -> int:
     start_http_server(METRICS_PORT)
 
     gtfs_dir = DATA_DIR / "gtfs"
+    metrics.watch_static_refresh(gtfs_dir / REFRESH_SUCCESS_MARKER)
     pin_manifest = PinManifest(gtfs_dir / "pin_manifest.json")
     schedule_cache = PinnedScheduleCache(gtfs_dir, pin_manifest)
     snapshot_selector = SnapshotSelector(gtfs_dir, pin_manifest)

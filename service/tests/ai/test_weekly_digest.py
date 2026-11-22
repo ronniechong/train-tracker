@@ -19,10 +19,10 @@ _SCHEDULED_ARRIVAL = datetime(2026, 7, 27, 10, 0, tzinfo=timezone.utc)
 
 
 def _event(
-    trip_id="t1", route_id="2-BEG", status="on_time", delay_seconds=0,
+    trip_id="t1", route_id="2-BEG", status="on_time", delay_seconds=0, service_date="2026-07-27",
 ) -> TripCompletionEvent:
     return TripCompletionEvent(
-        trip_id=trip_id, route_id=route_id, service_date="2026-07-27",
+        trip_id=trip_id, route_id=route_id, service_date=service_date,
         scheduled_terminus_arrival=_SCHEDULED_ARRIVAL,
         actual_terminus_arrival=_SCHEDULED_ARRIVAL if status in ("on_time", "late") else None,
         delay_seconds=delay_seconds if status in ("on_time", "late") else None,
@@ -84,10 +84,21 @@ def test_on_time_pct_is_zero_not_a_crash_when_no_trips_ran():
 
 
 def test_days_covered_reflects_the_window_not_a_hardcoded_seven():
-    events = [_event("t1", status="on_time")]
+    events = [_event(f"t{d}", service_date=f"2026-07-{d}") for d in range(27, 32)]
     stats = aggregate_weekly_stats(_window(events, days_covered=5), WEEK_START, WEEK_END)
 
     assert stats.days_covered == 5
+
+
+def test_days_covered_ignores_partitions_without_outcomes():
+    events = [
+        _event("t1", service_date="2026-07-27"),
+        _event("t2", status="cancelled", service_date="2026-07-28"),
+        _event("t3", status="undetermined_gap", service_date="2026-07-29"),
+    ]
+    stats = aggregate_weekly_stats(_window(events), WEEK_START, WEEK_END)
+
+    assert stats.days_covered == 2
 
 
 def test_per_line_ranking_applies_the_minimum_sample_size_floor():

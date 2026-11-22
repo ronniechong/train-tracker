@@ -13,6 +13,7 @@ test without tripping prometheus_client's "duplicated timeseries" error.
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import Callable
 
 from prometheus_client import REGISTRY, CollectorRegistry, Counter, Gauge, Histogram
@@ -58,6 +59,9 @@ def _ghost_labels(event: object) -> dict[str, str]:
 
 def _completion_labels(event: object) -> dict[str, str]:
     return {"status": event.status}
+
+
+COMPLETION_STATUSES = ("on_time", "late", "cancelled", "undetermined_gap")
 
 
 class Metrics:
@@ -133,6 +137,9 @@ class Metrics:
             ["status"],
             registry=registry,
         )
+        # An unexported series can't alert on "zero completions".
+        for status in COMPLETION_STATUSES:
+            self.trip_completions_total.labels(status=status)
         self.delay_observations_total = Counter(
             "traintracker_delay_observations_total",
             "Mid-journey delay observations logged -- the delay/ETA-"
@@ -144,6 +151,14 @@ class Metrics:
             "traintracker_static_join_pct",
             "Share of today's scheduled live trip_ids found in the pinned "
             "static snapshot, as of the last join check",
+            registry=registry,
+        )
+        # NaN, not the default 0, which reads as a total join failure.
+        self.static_join_pct.set(float("nan"))
+        self.static_refresh_success_timestamp = Gauge(
+            "traintracker_static_refresh_success_timestamp_seconds",
+            "Wall-clock time (unix epoch) the static GTFS refresh last "
+            "succeeded, 0 if it never has",
             registry=registry,
         )
         self.static_repins_total = Counter(
@@ -206,6 +221,16 @@ class Metrics:
             changed_at = last_changed_at(feed)
             if changed_at is not None:
                 self.feed_last_changed_timestamp.labels(feed=feed.value).set(changed_at.timestamp())
+
+    def watch_static_refresh(self, marker: Path) -> None:
+        # The refresh runs as a separate process, so read its marker on each scrape.
+        def last_success() -> float:
+            try:
+                return marker.stat().st_mtime
+            except OSError:
+                return 0.0
+
+        self.static_refresh_success_timestamp.set_function(last_success)
 
     def record_join_check(self, check: JoinCheck) -> None:
         if check.repinned_to is not None:

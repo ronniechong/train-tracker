@@ -1,3 +1,5 @@
+import math
+import os
 from datetime import datetime, timezone
 
 from prometheus_client import CollectorRegistry, Counter
@@ -192,3 +194,28 @@ def test_record_briefing_sent_counts():
     metrics.record_briefing_sent()
 
     assert registry.get_sample_value("traintracker_briefings_sent_total") == 2.0
+
+
+def test_join_pct_is_unknown_until_the_first_check():
+    registry = CollectorRegistry()
+    Metrics(registry)
+    assert math.isnan(registry.get_sample_value("traintracker_static_join_pct"))
+
+
+def test_completion_series_exist_before_any_completion():
+    registry = CollectorRegistry()
+    Metrics(registry)
+    for status in ("on_time", "late", "cancelled", "undetermined_gap"):
+        assert registry.get_sample_value("traintracker_trip_completions_total", {"status": status}) == 0.0
+
+
+def test_static_refresh_timestamp_follows_the_marker(tmp_path):
+    registry = CollectorRegistry()
+    marker = tmp_path / "marker"
+    Metrics(registry).watch_static_refresh(marker)
+    name = "traintracker_static_refresh_success_timestamp_seconds"
+    assert registry.get_sample_value(name) == 0.0
+
+    marker.touch()
+    os.utime(marker, (1234, 1234))
+    assert registry.get_sample_value(name) == 1234.0

@@ -2,7 +2,8 @@
 
 The Vic open-data portal publishes one zip-of-zips covering every transport
 mode (~270MB): `https://opendata.transport.vic.gov.au/dataset/gtfs-schedule`
-(resource `fb152201-859f-4882-9206-b768060b50ad`). Inside it, each mode is a numbered
+(the resource id changes when the portal republishes the resource, so it is
+looked up from the stable dataset id). Inside it, each mode is a numbered
 subdirectory containing its own `google_transit.zip` — mode `2` is Metro
 Train (route_type 400, verified against `routes.txt`: Alamein/Belgrave/
 Cranbourne etc. lines). We only ever need that ~20MB inner zip, not the full
@@ -25,6 +26,7 @@ import io
 import json
 import logging
 import os
+import re
 import time
 import zipfile
 from dataclasses import asdict, dataclass
@@ -40,13 +42,23 @@ logger = logging.getLogger(__name__)
 
 GTFS_STATIC_URL_ENV = "TT_GTFS_STATIC_URL"
 
-# Overridable via the env var above in case the portal ever changes the
-# resource id.
-DEFAULT_GTFS_STATIC_URL = (
-    "https://opendata.transport.vic.gov.au/dataset/3f4e292e-7f8a-4ffe-831f-"
-    "1953be0fe448/resource/fb152201-859f-4882-9206-b768060b50ad/download/"
-    "gtfs.zip"
+GTFS_PORTAL_URL = "https://opendata.transport.vic.gov.au"
+GTFS_DATASET_ID = "3f4e292e-7f8a-4ffe-831f-1953be0fe448"
+GTFS_CATALOGUE_URL = f"{GTFS_PORTAL_URL}/api/3/action/package_show?id={GTFS_DATASET_ID}"
+
+# Only used when the catalogue lookup fails; may itself be out of date.
+FALLBACK_GTFS_STATIC_URL = (
+    f"{GTFS_PORTAL_URL}/dataset/{GTFS_DATASET_ID}"
+    "/resource/8af7737c-5c9e-4022-aa98-911aa04370a7/download/gtfs.zip"
 )
+
+# The catalogue response is untrusted: never fetch a URL outside this shape.
+_RESOURCE_URL_PATTERN = re.compile(
+    re.escape(f"{GTFS_PORTAL_URL}/dataset/{GTFS_DATASET_ID}/resource/")
+    + r"[0-9a-f-]{36}/download/gtfs\.zip"
+)
+
+REFRESH_SUCCESS_MARKER = "last_refresh_success"
 
 METRO_TRAIN_MODE = "2"
 # V/Line regional trains -- not mode "5", the separate V/Line coach product.
@@ -54,7 +66,18 @@ VLINE_TRAIN_MODE = "1"
 
 
 def static_gtfs_url() -> str:
-    return os.environ.get(GTFS_STATIC_URL_ENV, DEFAULT_GTFS_STATIC_URL)
+    """The env override if set, else the dataset's current resource URL."""
+    override = os.environ.get(GTFS_STATIC_URL_ENV)
+    if override:
+        return override
+    try:
+        return resolve_static_url()
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning(
+            "static gtfs catalogue lookup failed (%s: %s), using fallback url",
+            type(exc).__name__, exc,
+        )
+        return FALLBACK_GTFS_STATIC_URL
 
 
 # The portal has returned 500s for a whole night at a time; a few spaced
@@ -75,6 +98,18 @@ def _with_retries(request, url: str, timeout: float) -> httpx.Response:
             logger.warning("static gtfs request failed (%s), retrying in %.0fs", type(exc).__name__, delay)
             time.sleep(delay)
     raise AssertionError("unreachable")
+
+
+def resolve_static_url(timeout: float = 15.0) -> str:
+    body = _with_retries(httpx.get, GTFS_CATALOGUE_URL, timeout).json()
+    try:
+        urls = [resource["url"] for resource in body["result"]["resources"]]
+        matches = {url for url in urls if _RESOURCE_URL_PATTERN.fullmatch(url)}
+    except (KeyError, TypeError) as exc:
+        raise ValueError("unexpected catalogue response shape") from exc
+    if len(matches) != 1:
+        raise ValueError(f"expected one gtfs.zip resource, found {len(matches)}")
+    return matches.pop()
 
 
 def download_static_zip(url: str, timeout: float = 120.0) -> bytes:
@@ -186,6 +221,7 @@ def refresh_and_pin(
 
     manifest = PinManifest(manifest_path)
     pin_result = manifest.pin_digest(service_date, digest)
+    (store_dir / REFRESH_SUCCESS_MARKER).touch()
 
     return RefreshResult(
         snapshot_digest=digest,

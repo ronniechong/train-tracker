@@ -395,6 +395,107 @@ groups:
               from: 0
               to: 0
 
+      - uid: static-refresh-stale
+        title: "Static GTFS refresh has not succeeded"
+        condition: C
+        for: 15m
+        labels:
+          severity: critical
+          project: train-tracker
+        annotations:
+          summary: "[{{ $labels.job }}] No successful static GTFS refresh in over 28 hours -- schedules, completions and Insights degrade, then stop, once the live trip_ids move on."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            model:
+              expr: "time() - traintracker_static_refresh_success_timestamp_seconds"
+              instant: true
+              refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [100800]
+              refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+
+      # Not the 90% repin threshold: a small overnight V/Line fleet sits at
+      # 70-90% without anything being broken.
+      - uid: static-join-low
+        title: "Static GTFS join below 60%"
+        condition: C
+        for: 1h
+        labels:
+          severity: critical
+          project: train-tracker
+        annotations:
+          summary: "[{{ $labels.job }}] Live trips no longer match the pinned timetable, and repinning to a stored snapshot has not recovered it."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            model:
+              expr: "traintracker_static_join_pct < bool 60"
+              instant: true
+              refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+
+      - uid: trip-completions-zero
+        title: "No trip completions recorded"
+        condition: C
+        for: 1h
+        labels:
+          severity: critical
+          project: train-tracker
+        annotations:
+          summary: "[{{ $labels.job }}] No trip outcome recorded in 12 hours -- Insights, the weekly digest and delay-model training are losing data that cannot be backfilled."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            model:
+              expr: "(sum by (job, instance) (increase(traintracker_trip_completions_total[12h])) == bool 0) and on (job, instance) (time() - process_start_time_seconds > 43200)"
+              instant: true
+              refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+
       - uid: disk-headroom
         title: "Disk headroom below 15% free"
         condition: C

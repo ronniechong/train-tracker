@@ -211,3 +211,26 @@ async def test_store_write_failure_after_slack_post_does_not_mark_fired(tmp_path
 
     assert seen.get("posted") is True  # the Slack post DID go out before the DB write failed
     assert trigger.should_fire(_now_at_boundary()) == BOUNDARY_MONDAY  # still not marked fired
+
+
+async def test_week_without_trips_is_skipped_not_published_as_zero_percent(tmp_path, monkeypatch):
+    monkeypatch.setenv(WEBHOOK_URL_ENV, "https://hooks.invalid/weekly-digest")
+    history = HistoryStore(tmp_path / "history")
+    for i in range(7):
+        history.rotate(_at(WEEK_START + timedelta(days=i)))
+    history.close()
+    schedule_cache = PinnedScheduleCache(tmp_path / "gtfs", PinManifest(tmp_path / "gtfs" / "pins.json"))
+    digest_store = WeeklyDigestStore(tmp_path / "weekly.db")
+    trigger = WeeklyDigestTrigger(tmp_path / "trigger_state.json")
+    llm_client = _ScriptedLLMClient()
+    seen: dict = {}
+
+    await _maybe_send_weekly_digest(
+        trigger, HistoryStore(tmp_path / "history"), schedule_cache, digest_store, llm_client,
+        _mock_notify_client(seen), _now_at_boundary(),
+    )
+
+    assert llm_client.calls == 0
+    assert "posted" not in seen
+    assert digest_store.list_digests() == []
+    assert trigger.should_fire(_now_at_boundary()) is None

@@ -29,6 +29,8 @@ const RANGE_OPTIONS: { name: InsightsRangeName; label: string }[] = [
 
 const SAMPLE_SIZE_GUARD = 20 // trips/week floor, same as the weekly digest's own ranking guard
 
+const NO_DATA = 'No data'
+
 const GRID_STROKE = 'var(--color-border)'
 const AXIS_TICK = { fill: 'var(--color-text-dim)', fontSize: 12 }
 const TOOLTIP_STYLE = {
@@ -95,6 +97,8 @@ export function InsightsPage() {
     [busiestSorted],
   )
 
+  const hasRecordedDays = !!data && data.days_covered.length > 0
+
   const networkOnTime = useMemo(() => {
     if (!data) return null
     const onTime = data.line_stats.reduce((sum, l) => sum + l.on_time_count, 0)
@@ -103,7 +107,7 @@ export function InsightsPage() {
     const gap = data.line_stats.reduce((sum, l) => sum + l.gap_count, 0)
     const ran = onTime + late
     return {
-      onTimePct: ran > 0 ? (onTime / ran) * 100 : 0,
+      onTimePct: ran > 0 ? (onTime / ran) * 100 : null,
       total: onTime + late + cancelled + gap,
       cancelled,
       gap,
@@ -259,22 +263,25 @@ export function InsightsPage() {
           <section className={styles.kpiRow} aria-label="Network summary">
             <div className={styles.kpi}>
               <span className={styles.kpiLabel}>Network on-time</span>
-              <span className={styles.kpiValue}>{networkOnTime ? networkOnTime.onTimePct.toFixed(1) : '0.0'}%</span>
+              <span className={styles.kpiValue}>{networkOnTime?.onTimePct != null ? `${networkOnTime.onTimePct.toFixed(1)}%` : NO_DATA}</span>
             </div>
             <div className={styles.kpi}>
               <span className={styles.kpiLabel}>Trips completed</span>
-              <span className={styles.kpiValue}>{networkOnTime?.total.toLocaleString() ?? 0}</span>
+              <span className={styles.kpiValue}>{hasRecordedDays ? networkOnTime?.total.toLocaleString() : NO_DATA}</span>
             </div>
             <div className={styles.kpi}>
               <span className={styles.kpiLabel}>Cancelled</span>
-              <span className={styles.kpiValue} style={{ color: 'var(--color-danger)' }}>
-                {networkOnTime?.cancelled ?? 0}
+              <span
+                className={styles.kpiValue}
+                style={{ color: hasRecordedDays ? 'var(--color-danger)' : 'var(--color-text-dim)' }}
+              >
+                {hasRecordedDays ? networkOnTime?.cancelled : NO_DATA}
               </span>
             </div>
             <div className={styles.kpi}>
               <span className={styles.kpiLabel}>Undetermined gap</span>
               <span className={styles.kpiValue} style={{ color: 'var(--color-text-dim)' }}>
-                {networkOnTime?.gap ?? 0}
+                {hasRecordedDays ? networkOnTime?.gap : NO_DATA}
               </span>
             </div>
           </section>

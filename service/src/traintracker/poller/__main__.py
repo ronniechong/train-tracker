@@ -38,6 +38,7 @@ from ..ai.weekly_digest import aggregate_weekly_stats, compose_weekly_digest
 from ..api.app import BRIEFING_TOKEN_ENV, create_app
 from ..digests.store import LineStat, WeeklyDigestRecord, WeeklyDigestStore
 from ..gateway.client import API_KEY_ENV, GatewayClient
+from ..gtfs.fetch import REFRESH_SUCCESS_MARKER
 from ..gtfs.pinning import PinManifest
 from ..gtfs.repin import SnapshotSelector
 from ..gtfs.schedule_cache import NoPinnedSnapshotError, PinnedScheduleCache
@@ -145,6 +146,11 @@ async def _maybe_send_weekly_digest(
     try:
         window = history.read_completion_events(service_dates)
         stats = aggregate_weekly_stats(window, week_start, week_end)
+        if stats.on_time_count + stats.late_count == 0:
+            # Closed days can't gain data, so a retry would find the same thing.
+            logger.error("weekly digest skipped for %s to %s: no trips recorded", week_start, week_end)
+            trigger.mark_fired(boundary)
+            return
         try:
             routes = schedule_cache.routes_for(now)
         except NoPinnedSnapshotError:
@@ -244,6 +250,7 @@ async def main() -> int:
     # AND persists to SQLite, with no changes needed to
     # merge.py/ghost.py/breaker.py.
     metrics = Metrics()
+    metrics.watch_static_refresh(gtfs_dir / REFRESH_SUCCESS_MARKER)
     start_http_server(METRICS_PORT)
     discrepancy_log, ghost_log, gap_log, completion_log, delay_observation_log = metrics.event_logs(
         history.discrepancy_log, history.ghost_log, history.gap_log, history.completion_log,

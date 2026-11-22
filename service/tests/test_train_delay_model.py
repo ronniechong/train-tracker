@@ -3,6 +3,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from traintracker.history.store import CompletionEventsWindow, DelayObservationsWindow
 from traintracker.state.completion import TripCompletionEvent
 from traintracker.state.delay_observation import DelayObservationEvent
 
@@ -262,3 +263,30 @@ def test_evaluate_scores_each_observation_with_its_routes_coefficients():
     route_mae, _ = train_delay_model.evaluate(with_route, test)
 
     assert route_mae == 0.0 < global_mae
+
+
+def test_main_refuses_a_window_of_mostly_empty_days(tmp_path, monkeypatch, capsys):
+    days = [f"2026-08-{d:02d}" for d in range(1, 14)]
+    observations = [_observation(f"T{d}", d, current_delay_s=60, stops_remaining=5) for d in days]
+    completions = [_completion(f"T{d}", d, delay_seconds=90) for d in days]
+
+    class _Store:
+        def __init__(self, _history_dir):
+            pass
+
+        def read_delay_observations(self, dates):
+            return DelayObservationsWindow(events=tuple(observations), days_covered=tuple(dates), days_missing=())
+
+        def read_completion_events(self, dates):
+            return CompletionEventsWindow(events=tuple(completions), days_covered=tuple(dates), days_missing=())
+
+    monkeypatch.setattr(train_delay_model, "HistoryStore", _Store)
+    model_out = tmp_path / "model.json"
+    monkeypatch.setattr(sys, "argv", [
+        "train_delay_model.py", "--history-dir", str(tmp_path), "--model-out", str(model_out),
+        "--metrics-out", str(tmp_path / "model.prom"),
+    ])
+
+    assert train_delay_model.main() == 1
+    assert not model_out.exists()
+    assert "Days with labelled examples: 13/19" in capsys.readouterr().out

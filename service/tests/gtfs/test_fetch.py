@@ -1,4 +1,5 @@
 import io
+import os
 import zipfile
 from datetime import date
 
@@ -6,7 +7,9 @@ import httpx
 import pytest
 
 from traintracker.gtfs.fetch import (
-    DEFAULT_GTFS_STATIC_URL,
+    FALLBACK_GTFS_STATIC_URL,
+    GTFS_CATALOGUE_URL,
+    REFRESH_SUCCESS_MARKER,
     extract_mode_zip,
     fetch_etag,
     refresh_and_pin,
@@ -49,9 +52,64 @@ class _FakeHttp:
         )
 
 
-def test_static_gtfs_url_defaults_to_confirmed_portal_url(monkeypatch):
+_DATASET = "https://opendata.transport.vic.gov.au/dataset/3f4e292e-7f8a-4ffe-831f-1953be0fe448"
+_CURRENT_URL = f"{_DATASET}/resource/11111111-2222-3333-4444-555555555555/download/gtfs.zip"
+
+
+def _serve_catalogue(monkeypatch, body, status=200):
     monkeypatch.delenv("TT_GTFS_STATIC_URL", raising=False)
-    assert static_gtfs_url() == DEFAULT_GTFS_STATIC_URL
+
+    def get(url, timeout=15.0, follow_redirects=True):
+        assert url == GTFS_CATALOGUE_URL
+        return httpx.Response(status, json=body, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", get)
+
+
+def _catalogue(*urls):
+    return {"success": True, "result": {"resources": [{"url": u} for u in urls]}}
+
+
+def test_static_gtfs_url_follows_a_changed_resource_id(monkeypatch):
+    _serve_catalogue(monkeypatch, _catalogue(f"{_DATASET}/notes.pdf", _CURRENT_URL))
+    assert static_gtfs_url() == _CURRENT_URL
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        _CURRENT_URL.replace("opendata.transport.vic.gov.au", "example.invalid"),
+        _CURRENT_URL.replace("opendata.transport.vic.gov.au", "opendata.transport.vic.gov.au.example.invalid"),
+        _CURRENT_URL.replace("https://", "https://opendata.transport.vic.gov.au@example.invalid/"),
+        _CURRENT_URL.replace("https://", "http://"),
+        _CURRENT_URL.replace("3f4e292e", "00000000"),
+        _CURRENT_URL.replace("11111111-2222-3333-4444-555555555555", "../../elsewhere"),
+        _CURRENT_URL + "?next=https://example.invalid",
+        _CURRENT_URL + "\n",
+    ],
+)
+def test_static_gtfs_url_rejects_untrusted_catalogue_urls(monkeypatch, url):
+    _serve_catalogue(monkeypatch, _catalogue(url))
+    assert static_gtfs_url() == FALLBACK_GTFS_STATIC_URL
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        None, [], {}, {"result": None}, {"result": {"resources": None}},
+        {"result": {"resources": [{}]}}, {"result": {"resources": [{"url": None}]}},
+        _catalogue(),
+        _catalogue(_CURRENT_URL, _CURRENT_URL.replace("11111111", "99999999")),
+    ],
+)
+def test_static_gtfs_url_falls_back_on_unusable_catalogue(monkeypatch, body):
+    _serve_catalogue(monkeypatch, body)
+    assert static_gtfs_url() == FALLBACK_GTFS_STATIC_URL
+
+
+def test_static_gtfs_url_falls_back_when_catalogue_errors(monkeypatch):
+    _serve_catalogue(monkeypatch, {}, status=404)
+    assert static_gtfs_url() == FALLBACK_GTFS_STATIC_URL
 
 
 def test_static_gtfs_url_env_var_overrides_default(monkeypatch):
@@ -216,3 +274,34 @@ def test_fetch_etag_does_not_retry_client_errors(monkeypatch):
     with pytest.raises(httpx.HTTPStatusError):
         fetch_etag("https://example.invalid/gtfs.zip")
     assert flaky.calls == 1
+
+
+def test_failed_refresh_leaves_no_success_marker(tmp_path, monkeypatch):
+    monkeypatch.setattr(httpx, "head", _FlakyHead([404]))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        refresh_and_pin(
+            date(2026, 7, 20), tmp_path, tmp_path / "pins.json", tmp_path / "cache.json",
+            url="https://example.invalid/gtfs.zip",
+        )
+    assert not (tmp_path / REFRESH_SUCCESS_MARKER).exists()
+
+
+def test_successful_refresh_updates_marker_even_without_a_download(
+    tmp_path, sample_static_zip_bytes, monkeypatch
+):
+    fake = _FakeHttp(_wrap_as_outer_zip(sample_static_zip_bytes), etag='"v1"')
+    monkeypatch.setattr(httpx, "get", fake.get)
+    monkeypatch.setattr(httpx, "head", fake.head)
+    marker = tmp_path / REFRESH_SUCCESS_MARKER
+
+    def refresh():
+        return refresh_and_pin(
+            date(2026, 7, 20), tmp_path, tmp_path / "pins.json", tmp_path / "cache.json",
+            url="https://example.invalid/gtfs.zip",
+        )
+
+    refresh()
+    os.utime(marker, (1000, 1000))
+    assert refresh().downloaded is False
+    assert marker.stat().st_mtime > 1000
