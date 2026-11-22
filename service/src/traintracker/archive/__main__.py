@@ -96,10 +96,11 @@ def main() -> int:
     )
 
     logger.info(
-        "archive pass: archived=%d recovered_from_backup=%d failed=%d drift_findings=%d "
+        "archive pass: archived=%d recovered_from_backup=%d failed=%d capture_failed=%d drift_findings=%d "
         "upload_retry_failures=%d",
         len(result.archived), len(result.recovered_from_backup),
-        len(result.failed), len(result.drift_findings), result.upload_retry_failures,
+        len(result.failed), len(result.capture_failed), len(result.drift_findings),
+        result.upload_retry_failures,
     )
     if result.failed:
         logger.warning("unarchived days this pass: %s", [d.isoformat() for d in result.failed])

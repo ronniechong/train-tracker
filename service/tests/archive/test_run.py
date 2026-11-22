@@ -1,9 +1,14 @@
 from datetime import date, datetime, timezone
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from traintracker.archive.report import read_gap_report
-from traintracker.archive.run import SAFETY_NET_DAYS, run_archive_pass
+from traintracker.archive.run import REQUIRED_TABLES, SAFETY_NET_DAYS, run_archive_pass
 from traintracker.history.store import HistoryStore
+from traintracker.poller.breaker import PollGapEvent
+from traintracker.state.completion import TripCompletionEvent
+from traintracker.state.delay_observation import DelayObservationEvent
 from traintracker.state.merge import DiscrepancyEvent
 
 # Far enough past any real service_date used below that every partition is
@@ -15,9 +20,29 @@ def _at(y, m, d, hh=10, mm=0):
     return datetime(y, m, d, hh, mm, 0, tzinfo=timezone.utc)
 
 
-def _make_closed_partition(history_dir, service_date, trip_id="t1"):
+def _record_required_rows(store, service_date, tables=REQUIRED_TABLES):
+    at = _at(*service_date.timetuple()[:3])
+    if "trip_completion_events" in tables:
+        store.completion_log.record(
+            TripCompletionEvent(
+                trip_id="t1", route_id="R1", service_date=service_date.isoformat(),
+                scheduled_terminus_arrival=at, actual_terminus_arrival=at,
+                delay_seconds=0, status="on_time",
+            )
+        )
+    if "delay_observation_events" in tables:
+        store.delay_observation_log.record(
+            DelayObservationEvent(
+                trip_id="t1", route_id="R1", service_date=service_date.isoformat(),
+                observed_at=at, current_delay_s=0, stops_remaining=3, active_alert_flag=False,
+            )
+        )
+
+
+def _make_closed_partition(history_dir, service_date, trip_id="t1", tables=REQUIRED_TABLES):
     store = HistoryStore(history_dir)
     store.rotate(_at(service_date.year, service_date.month, service_date.day))
+    _record_required_rows(store, service_date, tables)
     store.discrepancy_log.record(
         DiscrepancyEvent(
             trip_id=trip_id, observed_at=_at(*service_date.timetuple()[:3]),
@@ -44,9 +69,9 @@ def test_archives_a_new_closed_day(mock_archived_days, mock_upload_day, mock_rec
     assert result.archived == (date(2026, 7, 20),)
     assert result.failed == ()
     mock_upload_day.assert_called_once()
-    # only discrepancy_events had a row -- the other four tables are
-    # genuinely empty and get a manifest entry instead of a Parquet file.
-    assert mock_record_empty_day.call_count == 4
+    # ghost_events and poll_gap_events are genuinely empty and get a
+    # manifest entry instead of a Parquet file.
+    assert mock_record_empty_day.call_count == 2
 
 
 @patch("traintracker.archive.run.record_empty_day")
@@ -58,6 +83,7 @@ def test_drift_findings_surface_but_do_not_block_archiving(
     history_dir, backup_dir, staging_dir = tmp_path / "history", tmp_path / "backup", tmp_path / "staging"
     store = HistoryStore(history_dir)
     store.rotate(_at(2026, 7, 20))
+    _record_required_rows(store, date(2026, 7, 20))
     store.discrepancy_log.record(
         DiscrepancyEvent(
             trip_id="t1", observed_at=_at(2026, 7, 20), discrepancy_type="a_brand_new_type",
@@ -180,3 +206,85 @@ def test_old_unrecoverable_day_is_marked_permanent(mock_archived_days, mock_uplo
     assert result.failed == (old_date,)
     report = read_gap_report(tmp_path / "report.jsonl")
     assert report[0].permanent is True
+
+
+def _run(tmp_path):
+    return run_archive_pass(
+        history_dir=tmp_path / "history", backup_dir=tmp_path / "backup",
+        staging_dir=tmp_path / "staging", report_path=tmp_path / "report.jsonl",
+        repo_id="example/archive", token="fake-token", now=NOW,
+    )
+
+
+@pytest.mark.parametrize("with_gap_marker", [False, True])
+@pytest.mark.parametrize(
+    "present", [(), ("trip_completion_events",), ("delay_observation_events",)]
+)
+@patch("traintracker.archive.run.record_empty_day")
+@patch("traintracker.archive.run.upload_day")
+@patch("traintracker.archive.run.archived_days", return_value={})
+def test_table_without_real_rows_is_neither_uploaded_nor_called_empty(
+    _archived, mock_upload_day, mock_record_empty_day, present, with_gap_marker, tmp_path
+):
+    day = date(2026, 7, 20)
+    _make_closed_partition(tmp_path / "history", day, tables=present)
+    if with_gap_marker:
+        store = HistoryStore(tmp_path / "history")
+        store.rotate(_at(2026, 7, 20))
+        store.gap_log.record(
+            PollGapEvent(
+                started_at=_at(2026, 7, 20), ended_at=_at(2026, 7, 20, mm=5), reason="backoff",
+                consecutive_failures=3, max_level_reached_s=60.0,
+            )
+        )
+        store.close()
+    withheld = set(REQUIRED_TABLES) - set(present)
+
+    result = _run(tmp_path)
+
+    assert result.capture_failed == (day,)
+    assert result.archived == () and result.failed == ()
+    assert result.latest_archived_date is None
+    uploaded = set(mock_upload_day.call_args.args[2])
+    assert "discrepancy_events" in uploaded
+    assert not withheld & uploaded
+    assert not withheld & {call.args[2] for call in mock_record_empty_day.call_args_list}
+
+
+@patch("traintracker.archive.run.record_empty_day")
+@patch("traintracker.archive.run.upload_day")
+@patch("traintracker.archive.run.archived_days")
+def test_capture_failed_day_is_not_reuploaded_or_reported_as_latest(
+    mock_archived_days, mock_upload_day, mock_record_empty_day, tmp_path
+):
+    good, bad = date(2026, 7, 19), date(2026, 7, 20)
+    _make_closed_partition(tmp_path / "history", good)
+    _make_closed_partition(tmp_path / "history", bad, tables=())
+    mock_archived_days.return_value = {}
+    _run(tmp_path)
+
+    others = ("discrepancy_events", "ghost_events", "poll_gap_events")
+    mock_archived_days.return_value = {
+        **{table: {good} for table in REQUIRED_TABLES},
+        **{table: {good, bad} for table in others},
+    }
+    mock_upload_day.reset_mock()
+    second = _run(tmp_path)
+
+    mock_upload_day.assert_not_called()
+    assert second.capture_failed == ()
+    assert second.latest_archived_date == good
+    assert len(read_gap_report(tmp_path / "report.jsonl")) == 1
+
+
+@patch("traintracker.archive.run.record_empty_day")
+@patch("traintracker.archive.run.upload_day", side_effect=RuntimeError("upload down"))
+@patch("traintracker.archive.run.archived_days", return_value={})
+def test_capture_failure_is_not_settled_when_the_upload_fails(
+    _archived, _upload, _empty, tmp_path
+):
+    _make_closed_partition(tmp_path / "history", date(2026, 7, 20), tables=())
+
+    with pytest.raises(RuntimeError):
+        _run(tmp_path)
+    assert read_gap_report(tmp_path / "report.jsonl") == []

@@ -26,6 +26,7 @@ _HELP = {
     "archive_last_run_timestamp_seconds": "Unix timestamp of the last completed archiver pass (runs even if some days failed).",
     "archive_days_pending": "Closed local days not yet fully archived, as of the last pass.",
     "archive_days_pending_oldest_age_days": "Age in days of the oldest currently-pending day (0 if none pending).",
+    "archive_capture_failed_days": "Days found in the last pass with no real rows in a required table.",
     "archive_upload_retry_failures_total": "Upload attempt failures (including ones that eventually succeeded on retry) in the last pass.",
 }
 
@@ -47,6 +48,7 @@ def render_textfile(result: ArchiveRunResult, now: datetime, mode: str = "metro"
     lines.append(f'archive_last_run_timestamp_seconds{{mode="{mode}"}} {now.timestamp()}')
     lines.append(f'archive_days_pending{{mode="{mode}"}} {len(result.failed)}')
     lines.append(f'archive_days_pending_oldest_age_days{{mode="{mode}"}} {oldest_age}')
+    lines.append(f'archive_capture_failed_days{{mode="{mode}"}} {len(result.capture_failed)}')
     lines.append(f'archive_upload_retry_failures_total{{mode="{mode}"}} {result.upload_retry_failures}')
     return "\n".join(lines) + "\n"
 

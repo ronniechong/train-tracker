@@ -55,20 +55,23 @@ groups:
     folder: train-tracker
     interval: 1m
     rules:
+      # Trip updates advance all night, so they are checked at all hours.
+      # Vehicle positions legitimately freeze with few or no trains running:
+      # 14:00-20:00 UTC covers that quiet window under both AEST and AEDT.
       - uid: feed-staleness
         title: "Feed header stale (and not a backoff episode)"
         condition: C
-        for: 2m
+        for: 5m
         labels:
           severity: critical
           project: train-tracker
         annotations:
-          summary: "A realtime feed's header timestamp hasn't advanced in over 5 minutes, and the circuit breaker isn't backing off -- this is a real staleness/outage signal, not a polite pause."
+          summary: "[{{ $labels.job }} {{ $labels.feed }}] A realtime feed's header timestamp hasn't advanced in over 5 minutes, and the circuit breaker isn't backing off -- this is a real staleness/outage signal, not a polite pause."
         data:
           - refId: A
             datasourceUid: prometheus
             model:
-              expr: "(time() - traintracker_feed_last_changed_timestamp_seconds{feed=~\"trip_updates|vehicle_positions\"} > 300) and (traintracker_backoff_active == 0)"
+              expr: "((time() - traintracker_feed_last_changed_timestamp_seconds{feed=\"trip-updates\"} > 300) or ((time() - traintracker_feed_last_changed_timestamp_seconds{feed=\"vehicle-positions\"} > 300) unless on () (hour() >= 14 < 20))) and on (job, instance) (traintracker_backoff_active == 0)"
               instant: true
               refId: A
             relativeTimeRange:

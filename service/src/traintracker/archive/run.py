@@ -21,11 +21,12 @@ from datetime import date, datetime
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from ..history.retention import RETENTION_DAYS, is_partition_closed, partition_service_date
 from .compact import compact_partition
 from .drift import DriftFinding, detect_drift
-from .report import GapReportEntry, append_gap_report
+from .report import GapReportEntry, append_gap_report, read_gap_report
 from .upload import UploadStats, archived_days, is_day_fully_archived, record_empty_day, upload_day
 from .write import write_staged_parquet
 
@@ -36,11 +37,19 @@ logger = logging.getLogger("traintracker.archive.run")
 # not a shared constant with it.
 SAFETY_NET_DAYS = RETENTION_DAYS - 7
 
+# Trains run every service day, so no real rows in these means capture failed,
+# never "nothing happened". Gap markers don't count as real rows.
+REQUIRED_TABLES = ("trip_completion_events", "delay_observation_events")
+CAPTURE_FAILED_PREFIX = "capture_failed:"
+
 
 @dataclass(frozen=True)
 class ArchiveRunResult:
     archived: tuple[date, ...]
     failed: tuple[date, ...]
+    # Uploaded without the tables that had no real rows -- not a success,
+    # and not retryable, so neither `archived` nor `failed`.
+    capture_failed: tuple[date, ...]
     recovered_from_backup: tuple[date, ...]
     drift_findings: tuple[DriftFinding, ...]
     upload_retry_failures: int
@@ -87,6 +96,25 @@ def _try_compact(
         return None, False
 
 
+def _tables_without_real_rows(tables: dict[str, pa.Table]) -> set[str]:
+    return {
+        name
+        for name in REQUIRED_TABLES
+        if not pc.sum(pc.invert(tables[name].column("is_gap_marker"))).as_py()
+    }
+
+
+def _known_capture_failures(report_path: Path) -> dict[date, set[str]]:
+    # The report outlives both local copies of a partition, so a withheld
+    # table can't come back as an endlessly retried day after pruning.
+    known: dict[date, set[str]] = {}
+    for entry in read_gap_report(report_path):
+        if entry.reason.startswith(CAPTURE_FAILED_PREFIX):
+            tables = entry.reason.removeprefix(CAPTURE_FAILED_PREFIX).split(",")
+            known.setdefault(entry.service_date, set()).update(tables)
+    return known
+
+
 def run_archive_pass(
     *,
     history_dir: Path,
@@ -102,12 +130,16 @@ def run_archive_pass(
 
     archived_ok: list[date] = []
     failed: list[date] = []
+    capture_failed: list[date] = []
+    known_failures = _known_capture_failures(report_path)
     recovered: list[date] = []
     drift_findings: list[DriftFinding] = []
     upload_stats = UploadStats()
 
     for service_date in closed_days:
-        if is_day_fully_archived(archived, service_date):
+        if is_day_fully_archived(
+            archived, service_date, withheld=known_failures.get(service_date, set())
+        ):
             continue
 
         tables, was_recovered = _try_compact(history_dir, backup_dir, service_date)
@@ -149,11 +181,29 @@ def run_archive_pass(
             )
         drift_findings.extend(findings)
 
-        staged, empty_tables = write_staged_parquet(tables, staging_dir, service_date)
+        withheld = _tables_without_real_rows(tables)
+        publishable = {name: table for name, table in tables.items() if name not in withheld}
+        staged, empty_tables = write_staged_parquet(publishable, staging_dir, service_date)
         if staged:
             upload_day(repo_id, token, staged, service_date, stats=upload_stats)
         for table in empty_tables:
             record_empty_day(repo_id, token, table, service_date)
+        if withheld:
+            # Only recorded once everything else is uploaded, so a failed upload still retries.
+            append_gap_report(
+                report_path,
+                GapReportEntry(
+                    service_date=service_date, detected_at=now,
+                    reason=CAPTURE_FAILED_PREFIX + ",".join(sorted(withheld)),
+                    recovered=False, permanent=True,
+                ),
+            )
+            logger.error(
+                "capture failed for service_date=%s: no real rows in %s, not archived",
+                service_date, sorted(withheld),
+            )
+            capture_failed.append(service_date)
+            continue
         archived_ok.append(service_date)
         logger.info("archived service_date=%s", service_date)
 
@@ -164,9 +214,11 @@ def run_archive_pass(
     all_known: set[date] = set(archived_ok)
     for days in archived.values():
         all_known |= days
+    all_known -= known_failures.keys() | set(capture_failed)
     return ArchiveRunResult(
         archived=tuple(archived_ok),
         failed=tuple(failed),
+        capture_failed=tuple(capture_failed),
         recovered_from_backup=tuple(recovered),
         drift_findings=tuple(drift_findings),
         upload_retry_failures=upload_stats.retry_failures,

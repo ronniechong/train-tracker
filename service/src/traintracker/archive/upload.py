@@ -27,6 +27,7 @@ import json
 import logging
 import time
 from collections import defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -124,8 +125,13 @@ def archived_days(repo_id: str, token: str) -> dict[str, set[date]]:
     return dict(result)
 
 
-def is_day_fully_archived(archived: dict[str, set[date]], service_date: date) -> bool:
-    return all(service_date in archived.get(table, set()) for table in TABLE_SCHEMAS)
+def is_day_fully_archived(
+    archived: dict[str, set[date]], service_date: date, withheld: Collection[str] = ()
+) -> bool:
+    return all(
+        table in withheld or service_date in archived.get(table, set())
+        for table in TABLE_SCHEMAS
+    )
 
 
 def _upload_with_retry(

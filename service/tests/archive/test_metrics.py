@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime, timezone
 
 from traintracker.archive.metrics import render_textfile, write_textfile_metrics
@@ -14,6 +15,7 @@ def _result(**overrides):
         drift_findings=(),
         upload_retry_failures=0,
         latest_archived_date=None,
+        capture_failed=(),
     )
     defaults.update(overrides)
     return ArchiveRunResult(**defaults)
@@ -55,3 +57,9 @@ def test_write_textfile_metrics_overwrites_atomically(tmp_path):
     text = path.read_text()
     assert 'archive_days_pending{mode="metro"} 0' in text
     assert not (path.parent / (path.name + ".tmp")).exists()
+
+
+def test_capture_failures_are_reported_separately_from_pending():
+    text = render_textfile(replace(_result(), capture_failed=(date(2026, 8, 1),)), NOW)
+    assert 'archive_capture_failed_days{mode="metro"} 1' in text
+    assert 'archive_days_pending{mode="metro"} 0' in text
