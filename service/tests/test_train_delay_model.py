@@ -280,6 +280,9 @@ def test_main_refuses_a_window_of_mostly_empty_days(tmp_path, monkeypatch, capsy
         def read_completion_events(self, dates):
             return CompletionEventsWindow(events=tuple(completions), days_covered=tuple(dates), days_missing=())
 
+        def read_fallback_matched_trips(self, dates):
+            return frozenset()
+
     monkeypatch.setattr(train_delay_model, "HistoryStore", _Store)
     model_out = tmp_path / "model.json"
     monkeypatch.setattr(sys, "argv", [
@@ -290,3 +293,41 @@ def test_main_refuses_a_window_of_mostly_empty_days(tmp_path, monkeypatch, capsy
     assert train_delay_model.main() == 1
     assert not model_out.exists()
     assert "Days with labelled examples: 13/19" in capsys.readouterr().out
+
+
+def test_main_excludes_fallback_matched_trips_unless_asked(tmp_path, monkeypatch, capsys):
+    days = [f"2026-08-{d:02d}" for d in range(1, 20)]
+    observations = [_observation(f"T{d}", d, current_delay_s=60, stops_remaining=5) for d in days]
+    completions = [_completion(f"T{d}", d, delay_seconds=90) for d in days]
+    fallback = frozenset({("T2026-08-01", "2026-08-01")})
+
+    class _Store:
+        def __init__(self, _history_dir):
+            pass
+
+        def read_delay_observations(self, dates):
+            return DelayObservationsWindow(events=tuple(observations), days_covered=tuple(dates), days_missing=())
+
+        def read_completion_events(self, dates):
+            return CompletionEventsWindow(events=tuple(completions), days_covered=tuple(dates), days_missing=())
+
+        def read_fallback_matched_trips(self, dates):
+            return fallback
+
+    monkeypatch.setattr(train_delay_model, "HistoryStore", _Store)
+    base_argv = [
+        "train_delay_model.py", "--history-dir", str(tmp_path), "--model-out", str(tmp_path / "m.json"),
+        "--metrics-out", str(tmp_path / "m.prom"),
+    ]
+
+    monkeypatch.setattr(sys, "argv", base_argv)
+    train_delay_model.main()
+    excluded = capsys.readouterr().out
+    monkeypatch.setattr(sys, "argv", base_argv + ["--include-fallback-matches"])
+    train_delay_model.main()
+    included = capsys.readouterr().out
+
+    assert "Excluded fallback-matched trips: 1 (1 completions)" in excluded
+    assert "Labelled examples (joined, excluded cancelled/undetermined_gap): 18" in excluded
+    assert "Excluded fallback-matched" not in included
+    assert "Labelled examples (joined, excluded cancelled/undetermined_gap): 19" in included

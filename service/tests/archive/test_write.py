@@ -33,14 +33,14 @@ def test_write_staged_parquet_skips_empty_tables(tmp_path):
     staging_dir = tmp_path / "staging"
     written, empty = write_staged_parquet(tables, staging_dir, date(2026, 7, 20))
 
-    # only discrepancy_events has a row in this fixture -- the other four
+    # only discrepancy_events has a row in this fixture -- the other
     # tables are genuinely empty, so no zero-row Parquet file is written
     # for them (that shape is exactly what broke datasets.load_dataset(),
     # 2026-08-08 incident).
     assert set(written) == {"discrepancy_events"}
     assert set(empty) == {
         "ghost_events", "poll_gap_events",
-        "trip_completion_events", "delay_observation_events",
+        "trip_completion_events", "delay_observation_events", "trip_alias_events",
     }
 
     for table_name, path in written.items():

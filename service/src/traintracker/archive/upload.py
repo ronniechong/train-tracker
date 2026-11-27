@@ -35,7 +35,7 @@ from pathlib import Path
 from huggingface_hub import HfApi
 from huggingface_hub.errors import EntryNotFoundError
 
-from .schema import TABLE_SCHEMAS
+from .schema import TABLE_INTRODUCED, TABLE_SCHEMAS
 
 logger = logging.getLogger("traintracker.archive.upload")
 
@@ -129,7 +129,9 @@ def is_day_fully_archived(
     archived: dict[str, set[date]], service_date: date, withheld: Collection[str] = ()
 ) -> bool:
     return all(
-        table in withheld or service_date in archived.get(table, set())
+        table in withheld
+        or service_date in archived.get(table, set())
+        or service_date < TABLE_INTRODUCED.get(table, date.min)
         for table in TABLE_SCHEMAS
     )
 

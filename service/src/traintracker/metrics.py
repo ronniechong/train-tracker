@@ -14,12 +14,13 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable
 
 from prometheus_client import REGISTRY, CollectorRegistry, Counter, Gauge, Histogram
 
 from .gateway.client import Feed
 from .gtfs.repin import JoinCheck
+from .gtfs.trip_alias import TripAliasEvent
 from .poller.breaker import CircuitBreaker
 from .poller.loop import CycleResult
 from .state.ghost import Status, TrackedTrainView
@@ -161,6 +162,29 @@ class Metrics:
             "succeeded, 0 if it never has",
             registry=registry,
         )
+        self.trip_alias_events_total = Counter(
+            "traintracker_trip_alias_events_total",
+            "Fallback trip_id pairings for live trips missing from the "
+            "pinned snapshot, by event (accepted/revoked/rejected)",
+            ["event"],
+            registry=registry,
+        )
+        self.trip_aliases_active = Gauge(
+            "traintracker_trip_aliases_active",
+            "Live trips currently resolved through a fallback trip_id pairing",
+            registry=registry,
+        )
+        self.raw_feed_bytes_total = Counter(
+            "traintracker_raw_feed_bytes_total",
+            "Uncompressed raw feed payload bytes written to the replay buffer",
+            ["feed"],
+            registry=registry,
+        )
+        self.raw_feed_write_errors_total = Counter(
+            "traintracker_raw_feed_write_errors_total",
+            "Raw feed payloads that failed to write to the replay buffer",
+            registry=registry,
+        )
         self.static_repins_total = Counter(
             "traintracker_static_repins_total",
             "Times the current service_date was repinned to a better-"
@@ -238,6 +262,17 @@ class Metrics:
             self.static_join_pct.set(check.repinned_join_pct)
         else:
             self.static_join_pct.set(check.join_pct)
+
+    def record_trip_aliases(self, events: Iterable[TripAliasEvent], active: int) -> None:
+        for event in events:
+            self.trip_alias_events_total.labels(event=event.event).inc()
+        self.trip_aliases_active.set(active)
+
+    def record_raw_feed_write(self, feed: str, payload_bytes: int | None) -> None:
+        if payload_bytes is None:
+            self.raw_feed_write_errors_total.inc()
+        else:
+            self.raw_feed_bytes_total.labels(feed=feed).inc(payload_bytes)
 
     def record_briefing_sent(self) -> None:
         self.briefings_sent_total.inc()

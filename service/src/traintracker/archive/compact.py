@@ -53,6 +53,11 @@ _SOURCE_COLUMNS: dict[str, tuple[str, ...]] = {
         "recorded_at", "trip_id", "route_id", "observed_at",
         "current_delay_s", "stops_remaining", "active_alert_flag",
     ),
+    "trip_alias_events": (
+        "recorded_at", "observed_at", "live_trip_id", "static_trip_id",
+        "static_snapshot_digest", "event", "outcome", "stops_checked",
+        "times_checked", "max_time_diff_s",
+    ),
 }
 
 # Columns whose SQLite value is a 0/1 INTEGER standing in for a bool.
@@ -72,6 +77,7 @@ _TIMESTAMP_COLUMNS: dict[str, frozenset[str]] = {
         {"recorded_at", "scheduled_terminus_arrival", "actual_terminus_arrival"}
     ),
     "delay_observation_events": frozenset({"recorded_at", "observed_at"}),
+    "trip_alias_events": frozenset({"recorded_at", "observed_at"}),
 }
 
 

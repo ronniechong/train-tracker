@@ -48,9 +48,9 @@ dataset doesn't hide any of that — it deliberately records those rough
 edges rather than smoothing them over, because knowing when the data is
 uncertain is treated as just as important as the data itself.
 
-## The five tables, explained one at a time
+## The six tables, explained one at a time
 
-Everything is organised into five separate tables. Each row is one
+Everything is organised into six separate tables. Each row is one
 *event* — something that was true, or that happened, at a specific point
 in time. There's one Parquet file (a compact, efficient file format for
 data analysis, similar in purpose to a CSV but far smaller and faster to
@@ -136,6 +136,27 @@ row is one outage window: when it started, when it ended, and why.
 
 This table matters for interpreting all the others — see "Reading around
 outages" below.
+
+### 6. `trip_alias_events` — trips matched to the timetable by fallback
+
+Each trip in the other tables is normally linked to its published
+timetable entry by an exact ID match. Sometimes the live feed switches
+to trip IDs that aren't in any published timetable yet. For V/Line, only
+a version number inside the ID changes, so this project then pairs the
+live trip with the timetable trip that has the same route and trip
+number. A pairing is only accepted when exactly one timetable trip is a
+candidate and the live data agrees with it: same route, every live stop
+on that trip at the same position, and PTV's own delay-adjusted times
+within two minutes of the timetable.
+
+One row per pairing decision: `accepted`, `revoked` (later live data
+contradicted an accepted pairing), or `rejected` (the first time a
+pairing was refused, with the reason in `outcome`). Rows in
+`trip_completion_events` and `delay_observation_events` keep the live
+trip ID, so **join on (`service_date`, `trip_id` = `live_trip_id`) where
+`event = 'accepted'` to find rows that rest on a fallback pairing** —
+including ones later revoked. Exclude them if you need exact matches only.
+Days archived before this table existed have no file for it.
 
 ## What every column means: the four "provenance classes"
 
@@ -265,8 +286,9 @@ Current schema versions:
 
 | `schema_version` | Change |
 |---|---|
-| 1 | Initial archival schema (five tables, as described above) |
+| 1 | Initial archival schema (the first five tables above) |
 | 2 | Added `ghost_events.reason` |
+| 3 | Added the `trip_alias_events` table (no change to existing tables) |
 
 ## How often this dataset updates
 

@@ -69,9 +69,9 @@ def test_archives_a_new_closed_day(mock_archived_days, mock_upload_day, mock_rec
     assert result.archived == (date(2026, 7, 20),)
     assert result.failed == ()
     mock_upload_day.assert_called_once()
-    # ghost_events and poll_gap_events are genuinely empty and get a
-    # manifest entry instead of a Parquet file.
-    assert mock_record_empty_day.call_count == 2
+    # ghost_events, poll_gap_events and trip_alias_events are genuinely
+    # empty and get a manifest entry instead of a Parquet file.
+    assert mock_record_empty_day.call_count == 3
 
 
 @patch("traintracker.archive.run.record_empty_day")

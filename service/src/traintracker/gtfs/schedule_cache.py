@@ -7,11 +7,14 @@ an in-memory cache.
 
 from __future__ import annotations
 
+import dataclasses
+import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Mapping
 
-from ..state.merge import TrainSnapshot
+from ..state.merge import StopTimeUpdate, TrainSnapshot
 from .gtfstime import gtfs_time_to_utc, service_date_for_instant
 from .next_service import SingleTransferService, find_next_service_single_transfer
 from .pinning import PinManifest
@@ -29,6 +32,17 @@ from .snapshot import StaticSnapshot, TripRecord
 from .station_lookup import StationMatch, canonical_stations, find_stations_by_name, narrow_by_route
 from .stop_times import StopTimeRecord, stop_times_from_zip_bytes
 from .stops import Stop, stops_from_zip_bytes
+from .trip_alias import (
+    AliasKey,
+    StaticStop,
+    StaticTripStops,
+    TripAliasEvent,
+    alias_key,
+    decide,
+    index_by_alias_key,
+)
+
+ALIAS_RETENTION = timedelta(days=2)
 
 
 class NoPinnedSnapshotError(Exception):
@@ -106,9 +120,20 @@ class _ParsedSchedule:
 
 
 class PinnedScheduleCache:
-    def __init__(self, gtfs_dir: Path, pin_manifest: PinManifest):
+    def __init__(
+        self,
+        gtfs_dir: Path,
+        pin_manifest: PinManifest,
+        trip_alias_pattern: re.Pattern[str] | None = None,
+    ):
         self._gtfs_dir = gtfs_dir
         self._pin_manifest = pin_manifest
+        self._alias_pattern = trip_alias_pattern
+        self._aliases: dict[tuple[date, str], tuple[str, str]] = {}
+        self._alias_settled: set[tuple[date, str]] = set()
+        self._alias_rejected: set[tuple[date, str]] = set()
+        self._alias_index: dict[tuple[str, date], dict[AliasKey, tuple[str, ...]]] = {}
+        self._alias_static_stops: dict[str, dict[str, StaticTripStops]] = {}
         # Keyed by snapshot digest, not service_date -- content is
         # immutable per digest (the portal only republishes ~weekly, and
         # the fetch job reuses the same digest across unchanged days), so
@@ -173,6 +198,123 @@ class PinnedScheduleCache:
             )
         return self._load(pin.digest)
 
+    def _resolve(self, parsed: _ParsedSchedule, trip_id: str, service_date: date) -> str:
+        if trip_id in parsed.trips_by_id:
+            return trip_id
+        alias = self._aliases.get((service_date, trip_id))
+        if alias is None or alias[0] != parsed.snapshot.digest:
+            return trip_id
+        return alias[1]
+
+    @property
+    def active_alias_count(self) -> int:
+        return len(self._aliases)
+
+    def _station_of(self, parsed: _ParsedSchedule, stop_id: str) -> str:
+        stop = parsed.stops.get(stop_id)
+        return stop.parent_station if stop is not None and stop.parent_station else stop_id
+
+    def _static_stops_for(self, digest: str, parsed: _ParsedSchedule) -> dict[str, StaticTripStops]:
+        cached = self._alias_static_stops.get(digest)
+        if cached is not None:
+            return cached
+        by_trip: dict[str, dict[str, StaticStop]] = {}
+        for record in parsed.stop_times:
+            station = self._station_of(parsed, record.stop_id)
+            by_trip.setdefault(record.trip_id, {})[station] = StaticStop(
+                record.stop_sequence, record.arrival_time, record.departure_time
+            )
+        result = {
+            trip_id: StaticTripStops(route_id=parsed.trips_by_id[trip_id].route_id, stops=stops)
+            for trip_id, stops in by_trip.items()
+            if trip_id in parsed.trips_by_id
+        }
+        self._alias_static_stops[digest] = result
+        return result
+
+    def _candidates_index(
+        self, digest: str, parsed: _ParsedSchedule, service_date: date
+    ) -> dict[AliasKey, tuple[str, ...]]:
+        assert self._alias_pattern is not None
+        cache_key = (digest, service_date)
+        cached = self._alias_index.get(cache_key)
+        if cached is None:
+            active = parsed.snapshot.trip_ids_for_service_date(service_date)
+            cached = index_by_alias_key(active, self._alias_pattern)
+            self._alias_index[cache_key] = cached
+        return cached
+
+    def resolve_aliases(
+        self, snapshots: Mapping[str, TrainSnapshot], now: datetime
+    ) -> list[TripAliasEvent]:
+        """Pairs live trips missing from their pinned snapshot with a
+        static trip (see `gtfs/trip_alias.py`). Returns the events worth
+        persisting: each new acceptance, each revocation, and the first
+        rejection per live trip. A revoked trip is never re-accepted for
+        that service date."""
+        if self._alias_pattern is None:
+            return []
+        self._prune_aliases(now)
+        events: list[TripAliasEvent] = []
+        for snapshot in snapshots.values():
+            if not snapshot.has_schedule or not snapshot.start_date:
+                continue
+            try:
+                service_date = datetime.strptime(snapshot.start_date, "%Y%m%d").date()
+            except ValueError:
+                continue
+            key = (service_date, snapshot.trip_id)
+            if key in self._alias_settled:
+                continue
+            pin = self._pin_manifest.get(service_date)
+            if pin is None:
+                continue
+            parsed = self._load(pin.digest)
+            if snapshot.trip_id in parsed.trips_by_id:
+                continue
+
+            akey = alias_key(snapshot.trip_id, self._alias_pattern)
+            candidates = (
+                self._candidates_index(pin.digest, parsed, service_date).get(akey, ())
+                if akey is not None
+                else ()
+            )
+            stus = tuple(
+                stu if not stu.stop_id else _with_stop_id(stu, self._station_of(parsed, stu.stop_id))
+                for stu in snapshot.stop_time_updates
+            )
+            static = self._static_stops_for(pin.digest, parsed) if candidates else {}
+            decision = decide(
+                snapshot.trip_id, snapshot.route_id, stus, service_date, candidates, static
+            )
+
+            current = self._aliases.get(key)
+            if decision.accepted:
+                assert decision.static_trip_id is not None
+                accepted = (pin.digest, decision.static_trip_id)
+                if current != accepted:
+                    self._aliases[key] = accepted
+                    events.append(TripAliasEvent(now, decision, pin.digest, "accepted"))
+                self._alias_rejected.discard(key)
+            elif current is not None:
+                del self._aliases[key]
+                self._alias_settled.add(key)
+                events.append(TripAliasEvent(now, decision, pin.digest, "revoked"))
+            elif key not in self._alias_rejected:
+                self._alias_rejected.add(key)
+                events.append(TripAliasEvent(now, decision, pin.digest, "rejected"))
+        return events
+
+    def _prune_aliases(self, now: datetime) -> None:
+        cutoff = (now - ALIAS_RETENTION).date()
+        for store in (self._alias_settled, self._alias_rejected):
+            for key in [k for k in store if k[0] < cutoff]:
+                store.discard(key)
+        for key in [k for k in self._aliases if k[0] < cutoff]:
+            del self._aliases[key]
+        for key in [k for k in self._alias_index if k[1] < cutoff]:
+            del self._alias_index[key]
+
     def terminus_for(self, trip_id: str, service_date: date) -> TripTerminus | None:
         """The trip's scheduled final stop + absolute UTC arrival, resolved
         against whichever static snapshot is pinned to `service_date` --
@@ -191,7 +333,7 @@ class PinnedScheduleCache:
         if pin is None:
             return None
         parsed = self._load(pin.digest)
-        terminus = parsed.termini_by_trip.get(trip_id)
+        terminus = parsed.termini_by_trip.get(self._resolve(parsed, trip_id, service_date))
         if terminus is None:
             return None
         time_str = terminus.arrival_time or terminus.departure_time
@@ -211,7 +353,8 @@ class PinnedScheduleCache:
         pin = self._pin_manifest.get(service_date)
         if pin is None:
             return None
-        return self._load(pin.digest).trips_by_id.get(trip_id)
+        parsed = self._load(pin.digest)
+        return parsed.trips_by_id.get(self._resolve(parsed, trip_id, service_date))
 
     def route_for(self, trip_id: str, service_date: date) -> Route | None:
         """The trip's route (short/long name), resolved against whichever
@@ -221,7 +364,7 @@ class PinnedScheduleCache:
         if pin is None:
             return None
         parsed = self._load(pin.digest)
-        trip = parsed.trips_by_id.get(trip_id)
+        trip = parsed.trips_by_id.get(self._resolve(parsed, trip_id, service_date))
         if trip is None:
             return None
         return parsed.routes.get(trip.route_id)
@@ -236,7 +379,8 @@ class PinnedScheduleCache:
         pin = self._pin_manifest.get(service_date)
         if pin is None:
             return None
-        return self._load(pin.digest).skip_stop_counts.get(trip_id)
+        parsed = self._load(pin.digest)
+        return parsed.skip_stop_counts.get(self._resolve(parsed, trip_id, service_date))
 
     def stops_for(self, now: datetime) -> dict[str, Stop]:
         """stop_id -> Stop for whichever static snapshot is pinned for
@@ -466,3 +610,7 @@ class PinnedScheduleCache:
             for sid, name in stations.items()
         ]
         return sorted(listings, key=lambda s: s.name)
+
+
+def _with_stop_id(stu: StopTimeUpdate, stop_id: str) -> StopTimeUpdate:
+    return dataclasses.replace(stu, stop_id=stop_id)

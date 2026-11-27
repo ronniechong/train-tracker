@@ -202,7 +202,7 @@ def test_counts_reflects_currently_open_partition_only(tmp_path):
     store.rotate(_at(2026, 7, 21))  # rotate away -- new day starts empty
     assert store.counts() == {
         "discrepancy_events": 0, "ghost_events": 0, "poll_gap_events": 0,
-        "trip_completion_events": 0, "delay_observation_events": 0,
+        "trip_completion_events": 0, "delay_observation_events": 0, "trip_alias_events": 0,
     }
 
 

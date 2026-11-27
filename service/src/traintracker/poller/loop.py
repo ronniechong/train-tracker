@@ -28,6 +28,7 @@ from ..state.store import StateStore
 from . import healthcheck, schedule
 from .breaker import CircuitBreaker
 from .decode import decode_feed, header_timestamp
+from .raw_buffer import RawFeedBuffer
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,7 @@ class PollerLoop:
         breaker: CircuitBreaker | None = None,
         healthcheck_client: httpx.AsyncClient | None = None,
         feeds: tuple[Feed, ...] = ALL_FEEDS,
+        raw_buffer: RawFeedBuffer | None = None,
     ):
         self._gateway = gateway
         self._store = store
@@ -66,6 +68,7 @@ class PollerLoop:
         self._cache = _FeedCache()
         self._stop = False
         self._feeds = feeds
+        self._raw_buffer = raw_buffer
 
     @property
     def breaker(self) -> CircuitBreaker:
@@ -123,6 +126,8 @@ class PollerLoop:
             self._cache.last_decoded[feed] = decoded_feed
             self._cache.last_changed_at[feed] = now
             changed.add(feed)
+            if self._raw_buffer is not None:
+                self._raw_buffer.record(feed.value, now, response.payload)
 
         if ok:
             gap = self._breaker.record_success(now, lowest_remaining)

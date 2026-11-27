@@ -18,7 +18,7 @@ def _at(y, m, d, hh=10, mm=0):
     return datetime(y, m, d, hh, mm, 0, tzinfo=timezone.utc)
 
 
-def test_ordinary_day_round_trips_all_five_tables(tmp_path):
+def test_ordinary_day_round_trips_every_table(tmp_path):
     store = HistoryStore(tmp_path)
     store.rotate(_at(2026, 7, 20))
     store.discrepancy_log.record(
@@ -56,7 +56,7 @@ def test_ordinary_day_round_trips_all_five_tables(tmp_path):
 
     assert set(tables) == {
         "discrepancy_events", "ghost_events", "poll_gap_events",
-        "trip_completion_events", "delay_observation_events",
+        "trip_completion_events", "delay_observation_events", "trip_alias_events",
     }
     assert tables["discrepancy_events"].num_rows == 1
     assert tables["ghost_events"].num_rows == 1
@@ -145,7 +145,7 @@ def test_ghost_event_reason_column_round_trips(tmp_path):
 
     row = tables["ghost_events"].to_pylist()[0]
     assert row["reason"] == "completed"
-    assert row["schema_version"] == SCHEMA_VERSION == 2
+    assert row["schema_version"] == SCHEMA_VERSION == 3
 
 
 def test_pre_v2_partition_missing_reason_column_compacts_with_null_not_dropped(tmp_path):

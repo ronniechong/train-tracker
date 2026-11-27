@@ -21,6 +21,8 @@ Parquet-only relaxation.
 
 from __future__ import annotations
 
+from datetime import date
+
 import pyarrow as pa
 
 # v2 (2026-08-09): added `ghost_events.reason` -- distinguishes why a ghost
@@ -28,7 +30,8 @@ import pyarrow as pa
 # of purely elapsed time. Rows archived before this ship date have
 # `schema_version=1` and no `reason` (backfilling historical rows is out
 # of scope -- gap-honesty over fabricated certainty).
-SCHEMA_VERSION = 2
+# v3: added the `trip_alias_events` table (no change to existing tables).
+SCHEMA_VERSION = 3
 
 _UTC_TS = pa.timestamp("us", tz="UTC")
 
@@ -107,6 +110,19 @@ DELAY_OBSERVATION_SCHEMA = _table_schema(
     pa.field("active_alert_flag", pa.bool_(), nullable=True),
 )
 
+TRIP_ALIAS_SCHEMA = _table_schema(
+    pa.field("recorded_at", _UTC_TS, nullable=False),
+    pa.field("observed_at", _UTC_TS, nullable=False),
+    pa.field("live_trip_id", pa.string(), nullable=False),
+    pa.field("static_trip_id", pa.string(), nullable=True),
+    pa.field("static_snapshot_digest", pa.string(), nullable=False),
+    pa.field("event", pa.string(), nullable=False),
+    pa.field("outcome", pa.string(), nullable=False),
+    pa.field("stops_checked", pa.int32(), nullable=False),
+    pa.field("times_checked", pa.int32(), nullable=False),
+    pa.field("max_time_diff_s", pa.int32(), nullable=True),
+)
+
 # Table name (matches `history/store.py`'s SQLite table names -- also the
 # Parquet layout's `data/<table>/...` directory segment) -> its schema.
 TABLE_SCHEMAS: dict[str, pa.Schema] = {
@@ -115,10 +131,18 @@ TABLE_SCHEMAS: dict[str, pa.Schema] = {
     "poll_gap_events": POLL_GAP_SCHEMA,
     "trip_completion_events": TRIP_COMPLETION_SCHEMA,
     "delay_observation_events": DELAY_OBSERVATION_SCHEMA,
+    "trip_alias_events": TRIP_ALIAS_SCHEMA,
+}
+
+# Days before a table existed are complete without it, so adding a table
+# doesn't send every already-archived day back through upload.
+TABLE_INTRODUCED: dict[str, date] = {
+    "trip_alias_events": date(2026, 11, 29),
 }
 
 # Tables that receive synthetic gap-marker rows for overlapping
-# `poll_gap_events` windows -- every table except `poll_gap_events` itself.
+# `poll_gap_events` windows. Not `poll_gap_events` itself, and not
+# `trip_alias_events`, which is an audit trail rather than an observation.
 GAP_MARKER_TABLES: tuple[str, ...] = tuple(
-    name for name in TABLE_SCHEMAS if name != "poll_gap_events"
+    name for name in TABLE_SCHEMAS if name not in ("poll_gap_events", "trip_alias_events")
 )

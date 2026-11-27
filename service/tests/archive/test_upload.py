@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -99,6 +99,17 @@ def test_is_day_fully_archived_requires_every_table():
 
     archived["delay_observation_events"] = {date(2026, 8, 7)}
     assert is_day_fully_archived(archived, date(2026, 8, 7)) is True
+
+
+def test_tables_are_only_required_from_their_introduction_date():
+    from traintracker.archive.schema import TABLE_INTRODUCED, TABLE_SCHEMAS
+
+    introduced = TABLE_INTRODUCED["trip_alias_events"]
+    day_before = introduced - timedelta(days=1)
+    older = {t: {day_before, introduced} for t in TABLE_SCHEMAS if t != "trip_alias_events"}
+
+    assert is_day_fully_archived(older, day_before) is True
+    assert is_day_fully_archived(older, introduced) is False
 
 
 @patch("traintracker.archive.upload.HfApi")

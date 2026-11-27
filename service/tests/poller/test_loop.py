@@ -285,3 +285,26 @@ async def test_malformed_feed_payload_marks_cycle_not_ok_without_crashing():
     assert result.ok is False
     assert result.changed_feeds == frozenset()
     assert store.latest_snapshots == {}
+
+
+async def test_raw_buffer_receives_only_changed_buffered_feeds(tmp_path):
+    from traintracker.poller.raw_buffer import RawFeedBuffer, read_frames
+
+    scripted = ScriptedGateway()
+    store = StateStore(discrepancy_log=InMemoryEventLog(), ghost_log=InMemoryEventLog())
+    buffer = RawFeedBuffer(tmp_path, timedelta(days=7), frozenset({"trip-updates"}))
+    loop = PollerLoop(
+        gateway=scripted.client, store=store, gap_log=InMemoryEventLog(), breaker=CircuitBreaker(),
+        healthcheck_client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200))),
+        raw_buffer=buffer,
+    )
+
+    await loop.run_cycle(T0)
+    await loop.run_cycle(T0 + timedelta(seconds=10))
+    scripted.tu_ts += 10
+    await loop.run_cycle(T0 + timedelta(seconds=20))
+
+    frames = list(read_frames(tmp_path, "trip-updates", T0, T0 + timedelta(minutes=1)))
+    assert [f.fetched_at for f in frames] == [T0, T0 + timedelta(seconds=20)]
+    assert frames[1].payload == _tu_bytes(scripted.tu_ts)
+    assert not (tmp_path / "vehicle-positions").exists()

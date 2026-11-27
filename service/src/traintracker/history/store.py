@@ -38,6 +38,7 @@ from typing import Callable
 
 from ..gtfs.gtfstime import service_date_for_instant
 from ..gtfs.pinning import PinManifest
+from ..gtfs.trip_alias import TripAliasEvent
 from ..poller.breaker import PollGapEvent
 from ..state.completion import TripCompletionEvent
 from ..state.delay_observation import DelayObservationEvent
@@ -259,9 +260,57 @@ DELAY_OBSERVATION_TABLE = _TableSpec(
     to_row=_delay_observation_row,
 )
 
+def _trip_alias_row(event: TripAliasEvent) -> tuple:
+    decision = event.decision
+    return (
+        datetime.now(timezone.utc).isoformat(),
+        _iso(event.observed_at),
+        decision.service_date.isoformat(),
+        decision.live_trip_id,
+        decision.static_trip_id,
+        event.static_snapshot_digest,
+        event.event,
+        decision.outcome,
+        decision.stops_checked,
+        decision.times_checked,
+        decision.max_time_diff_s,
+    )
+
+
+# Audit trail for fallback trip_id pairings: completions and delay
+# observations keep the live trip_id, so joining on this table is how a
+# fallback-derived row is told apart from an exact-match one.
+TRIP_ALIAS_TABLE = _TableSpec(
+    name="trip_alias_events",
+    create_sql="""
+        CREATE TABLE IF NOT EXISTS trip_alias_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            recorded_at TEXT NOT NULL,
+            observed_at TEXT NOT NULL,
+            service_date TEXT NOT NULL,
+            live_trip_id TEXT NOT NULL,
+            static_trip_id TEXT,
+            static_snapshot_digest TEXT NOT NULL,
+            event TEXT NOT NULL,
+            outcome TEXT NOT NULL,
+            stops_checked INTEGER NOT NULL,
+            times_checked INTEGER NOT NULL,
+            max_time_diff_s INTEGER
+        )
+    """,
+    insert_sql="""
+        INSERT INTO trip_alias_events
+            (recorded_at, observed_at, service_date, live_trip_id, static_trip_id,
+             static_snapshot_digest, event, outcome, stops_checked, times_checked,
+             max_time_diff_s)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """,
+    to_row=_trip_alias_row,
+)
+
 _ALL_TABLES = (
     DISCREPANCY_TABLE, GHOST_TABLE, POLL_GAP_TABLE, TRIP_COMPLETION_TABLE,
-    DELAY_OBSERVATION_TABLE,
+    DELAY_OBSERVATION_TABLE, TRIP_ALIAS_TABLE,
 )
 
 
@@ -353,6 +402,7 @@ class HistoryStore:
         self.gap_log = _TableEventLog(self, POLL_GAP_TABLE)
         self.completion_log = _TableEventLog(self, TRIP_COMPLETION_TABLE)
         self.delay_observation_log = _TableEventLog(self, DELAY_OBSERVATION_TABLE)
+        self.trip_alias_log = _TableEventLog(self, TRIP_ALIAS_TABLE)
 
     @property
     def service_date(self) -> date | None:
@@ -488,6 +538,29 @@ class HistoryStore:
         return DelayObservationsWindow(
             events=tuple(events), days_covered=tuple(covered), days_missing=tuple(missing),
         )
+
+    def read_fallback_matched_trips(self, service_dates: Sequence[date]) -> frozenset[tuple[str, str]]:
+        """(trip_id, service_date) for every live trip that was ever
+        resolved through a fallback pairing, revoked or not -- rows derived
+        while the pairing held are still inferred, not exact matches."""
+        found: set[tuple[str, str]] = set()
+        for service_date in service_dates:
+            path = self.partition_path(service_date)
+            try:
+                conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            except sqlite3.OperationalError:
+                continue
+            try:
+                rows = conn.execute(
+                    "SELECT DISTINCT live_trip_id, service_date FROM trip_alias_events "
+                    "WHERE event = 'accepted'"
+                ).fetchall()
+            except sqlite3.OperationalError:
+                rows = []
+            finally:
+                conn.close()
+            found.update((trip_id, sd) for trip_id, sd in rows)
+        return frozenset(found)
 
     def counts(self) -> dict[str, int]:
         """Row counts per table for the currently-open partition (i.e.

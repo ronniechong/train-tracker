@@ -286,6 +286,11 @@ def main() -> int:
         "--min-days", type=int, default=DEFAULT_MIN_DAYS,
         help="Refuse to train with fewer days that have labelled examples",
     )
+    parser.add_argument(
+        "--include-fallback-matches",
+        action="store_true",
+        help="Keep trips resolved through a fallback trip_id pairing (excluded by default)",
+    )
     parser.add_argument("--test-days", type=int, default=4, help="Most recent N days held out for eval")
     parser.add_argument("--model-out", type=Path, default=Path("/data/ai/delay_model.json"))
     parser.add_argument("--metrics-out", type=Path, default=Path("/archive-state/metrics/delay_model.prom"))
@@ -307,9 +312,16 @@ def main() -> int:
     print(f"Raw observations: {len(observations_window.events)}")
     print(f"Raw completions: {len(completions_window.events)}")
 
-    examples = join_observations_with_labels(
-        list(observations_window.events), list(completions_window.events)
-    )
+    observations = list(observations_window.events)
+    completions = list(completions_window.events)
+    if not args.include_fallback_matches:
+        fallback = store.read_fallback_matched_trips(service_dates)
+        before = len(completions)
+        observations = [o for o in observations if (o.trip_id, o.service_date) not in fallback]
+        completions = [c for c in completions if (c.trip_id, c.service_date) not in fallback]
+        print(f"Excluded fallback-matched trips: {len(fallback)} ({before - len(completions)} completions)")
+
+    examples = join_observations_with_labels(observations, completions)
     print(f"Labelled examples (joined, excluded cancelled/undetermined_gap): {len(examples)}")
 
     usable_days = labelled_day_count(examples)

@@ -13,6 +13,7 @@ import os
 import signal
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 import httpx
 import uvicorn
@@ -23,10 +24,12 @@ from ..gtfs.fetch import REFRESH_SUCCESS_MARKER
 from ..gtfs.pinning import PinManifest
 from ..gtfs.repin import SnapshotSelector
 from ..gtfs.schedule_cache import PinnedScheduleCache
+from ..gtfs.trip_alias import VLINE_TRIP_ID_PATTERN
 from ..history.store import HistoryStore
 from ..metrics import Metrics
 from ..poller import healthcheck
 from ..poller.loop import PollerLoop
+from ..poller.raw_buffer import raw_buffer_from_env
 from ..redaction import configure_logging
 from ..state.completion import DistanceCategory, TripCompletionTracker
 from ..state.delay_model import load_delay_model
@@ -63,6 +66,19 @@ METRICS_PORT = 9110
 SHUTDOWN_CHECK_INTERVAL_S = 1.0
 
 
+def distance_category_lookup(
+    schedule_cache: PinnedScheduleCache,
+) -> Callable[[str, date], DistanceCategory | None]:
+    def lookup(trip_id: str, service_date: date) -> DistanceCategory | None:
+        route = schedule_cache.route_for(trip_id, service_date)
+        if route is None:
+            return None
+        name = route.long_name.lower()
+        return "long" if any(h in name for h in LONG_DISTANCE_ROUTE_NAME_HINTS) else "short"
+
+    return lookup
+
+
 async def _interruptible_sleep(loop: PollerLoop, seconds: float) -> None:
     remaining = seconds
     while remaining > 0 and not loop.stopped:
@@ -83,24 +99,18 @@ async def main() -> int:
     gtfs_dir = DATA_DIR / "gtfs"
     metrics.watch_static_refresh(gtfs_dir / REFRESH_SUCCESS_MARKER)
     pin_manifest = PinManifest(gtfs_dir / "pin_manifest.json")
-    schedule_cache = PinnedScheduleCache(gtfs_dir, pin_manifest)
+    schedule_cache = PinnedScheduleCache(gtfs_dir, pin_manifest, trip_alias_pattern=VLINE_TRIP_ID_PATTERN)
     snapshot_selector = SnapshotSelector(gtfs_dir, pin_manifest)
 
-    def _distance_category(trip_id: str, service_date: date) -> DistanceCategory | None:
-        route = schedule_cache.route_for(trip_id, service_date)
-        if route is None:
-            return None
-        name = route.long_name.lower()
-        return "long" if any(h in name for h in LONG_DISTANCE_ROUTE_NAME_HINTS) else "short"
-
     history = HistoryStore(history_dir=DATA_DIR / "history", pin_manifest=pin_manifest)
+    trip_alias_log = history.trip_alias_log
     discrepancy_log, ghost_log, gap_log, completion_log, delay_observation_log = metrics.event_logs(
         history.discrepancy_log, history.ghost_log, history.gap_log,
         history.completion_log, history.delay_observation_log,
     )
     completion_tracker = TripCompletionTracker(
         completion_log, schedule_cache.terminus_for,
-        mode="vline", distance_category_lookup=_distance_category,
+        mode="vline", distance_category_lookup=distance_category_lookup(schedule_cache),
     )
     # Same construction as Metro's poller -- feeds delay_observation_events,
     # which trains V/Line's own delay-prediction model below. V/Line has no
@@ -124,7 +134,10 @@ async def main() -> int:
     gateway = GatewayClient(
         base_url_override=os.environ.get(VLINE_BASE_URL_ENV, DEFAULT_VLINE_BASE_URL)
     )
-    loop = PollerLoop(gateway=gateway, store=store, gap_log=gap_log, feeds=VLINE_FEEDS)
+    loop = PollerLoop(
+        gateway=gateway, store=store, gap_log=gap_log, feeds=VLINE_FEEDS,
+        raw_buffer=raw_buffer_from_env(DATA_DIR, metrics.record_raw_feed_write),
+    )
 
     hub = InProcessEventHub()
     api = create_vline_app(
@@ -159,6 +172,13 @@ async def main() -> int:
                 join_check = None
             if join_check is not None:
                 metrics.record_join_check(join_check)
+            try:
+                alias_events = schedule_cache.resolve_aliases(store.latest_snapshots, cycle_start)
+                for event in alias_events:
+                    trip_alias_log.record(event)
+                metrics.record_trip_aliases(alias_events, schedule_cache.active_alias_count)
+            except Exception:
+                logger.exception("trip alias resolution failed")
             hub.publish(cycle_start)
             if result.ok:
                 await healthcheck.ping(healthcheck_client, os.environ.get(VLINE_PING_URL_ENV))

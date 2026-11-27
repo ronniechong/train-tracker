@@ -55,6 +55,7 @@ from ..state.store import StateStore
 from .healthcheck import PING_URL_ENV
 from .insights_trigger import InsightsTrigger, run_insights_cycle
 from .loop import ALL_FEEDS, PollerLoop
+from .raw_buffer import raw_buffer_from_env
 from .slack import WEBHOOK_URL_ENV, post_message
 from .weekly_digest_trigger import WeeklyDigestTrigger
 
@@ -282,7 +283,10 @@ async def main() -> int:
     )
 
     gateway = GatewayClient()
-    loop = PollerLoop(gateway=gateway, store=store, gap_log=gap_log)
+    loop = PollerLoop(
+        gateway=gateway, store=store, gap_log=gap_log,
+        raw_buffer=raw_buffer_from_env(DATA_DIR, metrics.record_raw_feed_write),
+    )
 
     # Budget-then-trace wrapper order matters -- BudgetEnforcedLLMClient
     # is the INNER wrapper so its check runs immediately before the real

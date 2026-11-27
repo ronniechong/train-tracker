@@ -39,6 +39,13 @@ KNOWN_VALUES: dict[tuple[str, str], frozenset[str]] = {
     ("trip_completion_events", "status"): frozenset(
         {"on_time", "late", "cancelled", "undetermined_gap"}
     ),
+    ("trip_alias_events", "event"): frozenset({"accepted", "revoked", "rejected"}),
+    ("trip_alias_events", "outcome"): frozenset(
+        {
+            "accepted", "no_candidate", "ambiguous", "route_mismatch",
+            "stop_mismatch", "sequence_mismatch", "time_mismatch", "no_time_evidence",
+        }
+    ),
 }
 
 
