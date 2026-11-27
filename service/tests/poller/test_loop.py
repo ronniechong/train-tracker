@@ -308,3 +308,16 @@ async def test_raw_buffer_receives_only_changed_buffered_feeds(tmp_path):
     assert [f.fetched_at for f in frames] == [T0, T0 + timedelta(seconds=20)]
     assert frames[1].payload == _tu_bytes(scripted.tu_ts)
     assert not (tmp_path / "vehicle-positions").exists()
+
+
+async def test_cycle_result_reports_which_feeds_succeeded():
+    scripted = ScriptedGateway()
+    scripted.fail_feeds = {"vehicle-positions"}
+    loop, _ = _new_loop(scripted)
+
+    result = await loop.run_cycle(T0)
+
+    assert result.ok is False
+    assert Feed.TRIP_UPDATES in result.succeeded_feeds
+    assert Feed.VEHICLE_POSITIONS not in result.succeeded_feeds
+    assert result.auth_rejected is False

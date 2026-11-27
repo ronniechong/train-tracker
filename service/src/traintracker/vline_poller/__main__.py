@@ -28,7 +28,7 @@ from ..gtfs.trip_alias import VLINE_TRIP_ID_PATTERN
 from ..history.store import HistoryStore
 from ..metrics import Metrics
 from ..poller import healthcheck
-from ..poller.loop import PollerLoop
+from ..poller.loop import CycleResult, PollerLoop
 from ..poller.raw_buffer import raw_buffer_from_env
 from ..redaction import configure_logging
 from ..state.completion import DistanceCategory, TripCompletionTracker
@@ -77,6 +77,15 @@ def distance_category_lookup(
         return "long" if any(h in name for h in LONG_DISTANCE_ROUTE_NAME_HINTS) else "short"
 
     return lookup
+
+
+def should_ping_deadman(result: CycleResult) -> bool:
+    """Trip updates drive every V/Line output, and vehicle positions
+    routinely 500 overnight on their own, so a VP-only failure isn't an
+    outage. Its daytime staleness has its own alert."""
+    if result.auth_rejected:
+        return False
+    return result.ok or Feed.TRIP_UPDATES in result.succeeded_feeds
 
 
 async def _interruptible_sleep(loop: PollerLoop, seconds: float) -> None:
@@ -180,7 +189,7 @@ async def main() -> int:
             except Exception:
                 logger.exception("trip alias resolution failed")
             hub.publish(cycle_start)
-            if result.ok:
+            if should_ping_deadman(result):
                 await healthcheck.ping(healthcheck_client, os.environ.get(VLINE_PING_URL_ENV))
 
             interval = loop.next_interval(cycle_start)

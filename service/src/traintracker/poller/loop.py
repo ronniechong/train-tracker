@@ -40,6 +40,9 @@ class CycleResult:
     ok: bool
     changed_feeds: frozenset[Feed]
     lowest_remaining: int | None
+    # Fetched and decoded this cycle, changed or not.
+    succeeded_feeds: frozenset[Feed] = frozenset()
+    auth_rejected: bool = False
 
 
 @dataclass
@@ -90,8 +93,10 @@ class PollerLoop:
     async def run_cycle(self, now: datetime | None = None) -> CycleResult:
         now = now or datetime.now(timezone.utc)
         changed: set[Feed] = set()
+        succeeded: set[Feed] = set()
         lowest_remaining: int | None = None
         ok = True
+        auth_rejected = False
 
         for feed in self._feeds:
             try:
@@ -99,6 +104,7 @@ class PollerLoop:
             except GatewayAuthError:
                 logger.error("auth rejected on %s, aborting cycle", feed.value)
                 ok = False
+                auth_rejected = True
                 break
             except (GatewayError, httpx.HTTPError) as exc:
                 logger.warning("request failed on %s: %s", feed.value, exc)
@@ -115,6 +121,7 @@ class PollerLoop:
                 logger.warning("malformed feed payload on %s: %s", feed.value, exc)
                 ok = False
                 continue
+            succeeded.add(feed)
             ts = header_timestamp(decoded_feed)
             unchanged = ts is not None and self._cache.last_header_ts.get(feed) == ts
             if unchanged:
@@ -152,7 +159,10 @@ class PollerLoop:
         if ok:
             await healthcheck.ping(self._healthcheck_client)
 
-        return CycleResult(ok=ok, changed_feeds=frozenset(changed), lowest_remaining=lowest_remaining)
+        return CycleResult(
+            ok=ok, changed_feeds=frozenset(changed), lowest_remaining=lowest_remaining,
+            succeeded_feeds=frozenset(succeeded), auth_rejected=auth_rejected,
+        )
 
     def next_interval(self, now: datetime | None = None) -> float:
         now = now or datetime.now(timezone.utc)
