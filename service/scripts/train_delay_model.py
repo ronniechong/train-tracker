@@ -52,6 +52,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from traintracker.history.store import HistoryStore  # noqa: E402
+from traintracker.poller.schedule import MELBOURNE_TZ  # noqa: E402
 from traintracker.state.completion import TripCompletionEvent  # noqa: E402
 from traintracker.state.delay_model import (  # noqa: E402
     FEATURE_NAMES,
@@ -278,6 +279,13 @@ def evaluate(model: DelayModel, test: list[LabelledObservation]) -> tuple[float,
     )
 
 
+def last_closed_service_date(now: datetime) -> date:
+    """Service dates are Melbourne-local; a UTC `date.today()` lags them by a
+    day for the 10-11h after Melbourne midnight. Today's partition is still
+    open for writes by the live poller, so it's excluded."""
+    return now.astimezone(MELBOURNE_TZ).date() - timedelta(days=1)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--history-dir", required=True, type=Path)
@@ -296,9 +304,7 @@ def main() -> int:
     parser.add_argument("--metrics-out", type=Path, default=Path("/archive-state/metrics/delay_model.prom"))
     args = parser.parse_args()
 
-    # Excludes today: today's partition is still open for writes by the
-    # live poller, so a mid-day read would see a partial, misleading day.
-    yesterday = date.today() - timedelta(days=1)
+    yesterday = last_closed_service_date(datetime.now(timezone.utc))
     service_dates = [yesterday - timedelta(days=i) for i in range(args.days)]
 
     store = HistoryStore(args.history_dir)

@@ -1,6 +1,6 @@
 import importlib.util
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from traintracker.history.store import CompletionEventsWindow, DelayObservationsWindow
@@ -331,3 +331,14 @@ def test_main_excludes_fallback_matched_trips_unless_asked(tmp_path, monkeypatch
     assert "Labelled examples (joined, excluded cancelled/undetermined_gap): 18" in excluded
     assert "Excluded fallback-matched" not in included
     assert "Labelled examples (joined, excluded cancelled/undetermined_gap): 19" in included
+
+
+def test_last_closed_service_date_uses_melbourne_not_utc():
+    # 04:35 AEDT is still the previous calendar day in UTC.
+    now = datetime(2026, 11, 28, 17, 35, tzinfo=timezone.utc)
+    assert train_delay_model.last_closed_service_date(now) == date(2026, 11, 28)
+
+
+def test_last_closed_service_date_same_day_in_both_zones():
+    now = datetime(2026, 11, 29, 2, 0, tzinfo=timezone.utc)
+    assert train_delay_model.last_closed_service_date(now) == date(2026, 11, 28)
