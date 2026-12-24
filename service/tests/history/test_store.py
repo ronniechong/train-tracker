@@ -1,5 +1,5 @@
 import sqlite3
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -454,3 +454,52 @@ def test_read_delay_observations_reports_a_missing_partition_honestly(tmp_path):
     assert window.days_covered == (date(2026, 7, 20),)
     assert window.days_missing == (date(2026, 7, 21),)
     assert [e.trip_id for e in window.events] == ["t1"]
+
+
+def _completion(trip_id, service_date="2026-07-20"):
+    return TripCompletionEvent(
+        trip_id=trip_id, route_id="2-BEG", service_date=service_date,
+        scheduled_terminus_arrival=_at(2026, 7, 20, 10, 0),
+        actual_terminus_arrival=_at(2026, 7, 20, 10, 3),
+        delay_seconds=180, status="on_time",
+    )
+
+
+def _set_recorded_at(store, service_date, trip_id, recorded_at):
+    conn = sqlite3.connect(store.partition_path(service_date))
+    conn.execute(
+        "UPDATE trip_completion_events SET recorded_at = ? WHERE trip_id = ?",
+        (recorded_at.isoformat(), trip_id),
+    )
+    conn.commit()
+    conn.close()
+
+
+def test_recently_finalized_trips_spans_the_day_boundary_and_respects_the_window(tmp_path):
+    store = HistoryStore(tmp_path)
+    # 03:00 Melbourne on 07-21 is 17:00 UTC on 07-20.
+    store.rotate(_at(2026, 7, 20, 10, 0))
+    store.completion_log.record(_completion("too-old"))
+    store.completion_log.record(_completion("before-boundary"))
+    store.rotate(_at(2026, 7, 20, 17, 5))
+    store.completion_log.record(_completion("after-boundary", "2026-07-21"))
+    store.close()
+    _set_recorded_at(store, date(2026, 7, 20), "too-old", _at(2026, 7, 20, 11, 0))
+    _set_recorded_at(store, date(2026, 7, 20), "before-boundary", _at(2026, 7, 20, 16, 55))
+    _set_recorded_at(store, date(2026, 7, 21), "after-boundary", _at(2026, 7, 20, 17, 6))
+
+    found = HistoryStore(tmp_path).recently_finalized_trips(
+        _at(2026, 7, 20, 17, 10), timedelta(hours=6)
+    )
+
+    assert found == {
+        "before-boundary": _at(2026, 7, 20, 16, 55),
+        "after-boundary": _at(2026, 7, 20, 17, 6),
+    }
+
+
+def test_recently_finalized_trips_is_empty_and_creates_nothing_without_history(tmp_path):
+    store = HistoryStore(tmp_path)
+
+    assert store.recently_finalized_trips(_at(2026, 7, 20), timedelta(hours=6)) == {}
+    assert list(tmp_path.iterdir()) == []

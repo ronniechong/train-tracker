@@ -1,6 +1,8 @@
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
 from traintracker.state.completion import (
+    FINALIZED_RETENTION_S,
     ON_TIME_THRESHOLD_S,
     TripCompletionTracker,
     TripTerminus,
@@ -35,7 +37,9 @@ def _snapshot(
     route_id="2-BEG",
     start_date="20260720",
     stop_time_updates=(),
-    schedule_updated_at=_at(0),
+    # Feed timestamp: by default late enough that every arrival used in this
+    # file has already happened.
+    schedule_updated_at=_at(3600),
 ) -> TrainSnapshot:
     return TrainSnapshot(
         trip_id=trip_id, route_id=route_id, start_time="08:00:00", start_date=start_date,
@@ -95,6 +99,53 @@ def test_on_time_completion_uses_the_raw_arrival_delay_field():
     assert event.trip_id == "t1"
     assert event.route_id == "2-BEG"
     assert event.scheduled_terminus_arrival == SCHEDULED_ARRIVAL
+
+
+def test_a_predicted_arrival_is_not_a_completion_until_it_has_passed():
+    log = _FakeEventLog()
+    tracker = TripCompletionTracker(log, _terminus_lookup())
+
+    def tick(offset_s, delay):
+        tracker.tick(
+            {"t1": _snapshot(
+                stop_time_updates=(_terminus_arrived_stu(arrival_delay=delay),),
+                schedule_updated_at=_at(offset_s),
+            )},
+            _at(offset_s),
+        )
+
+    tick(0, 0)  # predicted on time, ten minutes out
+    tick(590, 400)  # prediction slips past the threshold
+    assert log.events == []
+
+    tick(1001, 400)
+    assert [(e.status, e.delay_seconds) for e in log.events] == [("late", 400)]
+
+
+def test_a_stale_feed_does_not_turn_a_prediction_into_an_arrival():
+    log = _FakeEventLog()
+    tracker = TripCompletionTracker(log, _terminus_lookup())
+    stale = {"t1": _snapshot(
+        stop_time_updates=(_terminus_arrived_stu(arrival_delay=0),), schedule_updated_at=_at(300),
+    )}
+
+    tracker.tick(stale, _at(300))
+    tracker.tick(stale, _at(900))
+
+    assert log.events == []
+
+
+def test_trip_cancelled_after_an_arrival_was_predicted_is_cancelled():
+    log = _FakeEventLog()
+    tracker = TripCompletionTracker(log, _terminus_lookup())
+    predicted = _snapshot(
+        stop_time_updates=(_terminus_arrived_stu(arrival_delay=400),), schedule_updated_at=_at(0),
+    )
+    tracker.tick({"t1": predicted}, _at(0))
+
+    tracker.tick({"t1": replace(predicted, schedule_relationship="CANCELED")}, _at(60))
+
+    assert [e.status for e in log.events] == ["cancelled"]
 
 
 def test_late_completion_when_delay_exceeds_threshold():
@@ -233,6 +284,33 @@ def test_finalized_trip_is_not_reregistered_within_the_retention_window():
 
     # Same trip_id reappears (feed glitch) -- must not double-emit.
     tracker.tick({"t1": _snapshot(stop_time_updates=(_en_route_stu(),))}, _at(660))
+
+    assert len(log.events) == 1
+
+
+def test_restored_trip_is_not_recorded_again_after_a_restart():
+    log = _FakeEventLog()
+    tracker = TripCompletionTracker(log, _terminus_lookup(("t1", "t2")))
+    tracker.restore_finalized({"t1": _at(600)})
+
+    arrived = (_terminus_arrived_stu(arrival_delay=0),)
+    tracker.tick(
+        {t: _snapshot(trip_id=t, stop_time_updates=arrived) for t in ("t1", "t2")}, _at(660)
+    )
+
+    assert [e.trip_id for e in log.events] == ["t2"]
+
+
+def test_restored_trip_expires_from_its_original_finalized_time():
+    log = _FakeEventLog()
+    tracker = TripCompletionTracker(log, _terminus_lookup())
+    tracker.restore_finalized({"t1": _at(0)})
+    tracker.tick({}, _at(FINALIZED_RETENTION_S))
+
+    tracker.tick(
+        {"t1": _snapshot(stop_time_updates=(_terminus_arrived_stu(arrival_delay=0),))},
+        _at(FINALIZED_RETENTION_S + 10),
+    )
 
     assert len(log.events) == 1
 

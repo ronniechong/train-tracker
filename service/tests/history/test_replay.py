@@ -16,6 +16,7 @@ from traintracker.poller.raw_buffer import RawFeedBuffer
 from ..gtfs.test_trip_alias import LIVE_ID, ROUTE, SERVICE_DATE, STATIC_ID, _files
 
 START = datetime(2026, 11, 25, 20, 0, tzinfo=timezone.utc)
+END = START + timedelta(hours=5)
 
 
 def _epoch(time_str: str) -> int:
@@ -57,8 +58,9 @@ def _data_dir(tmp_path, trip_id=LIVE_ID):
     (gtfs_dir / f"{digest}.zip").write_bytes(buf.getvalue())
     PinManifest(gtfs_dir / "pin_manifest.json").pin_digest(SERVICE_DATE, digest)
     raw = RawFeedBuffer(data_dir / "raw", timedelta(days=7), frozenset({"trip-updates"}))
-    for i in range(3):
-        at = START + timedelta(seconds=10 * i)
+    # Two frames with the arrival still a prediction, one just after it.
+    arrival = datetime.fromtimestamp(_epoch("11:00:00") + 90, tz=timezone.utc)
+    for at in (START, START + timedelta(seconds=10), arrival + timedelta(seconds=10)):
         raw.record("trip-updates", at, _tu(int(at.timestamp()), trip_id))
     return data_dir
 
@@ -67,7 +69,7 @@ def test_replay_recovers_completions_through_fallback_aliases(tmp_path):
     data_dir = _data_dir(tmp_path)
     out = tmp_path / "out"
 
-    result = replay(mode="vline", data_dir=data_dir, out_dir=out, start=START, end=START + timedelta(hours=1))
+    result = replay(mode="vline", data_dir=data_dir, out_dir=out, start=START, end=END)
 
     assert result == {"frames": 3, "alias_events": 1}
     completions = HistoryStore(out).read_completion_events([SERVICE_DATE]).events
@@ -82,7 +84,7 @@ def test_metro_mode_never_aliases(tmp_path):
     data_dir = _data_dir(tmp_path)
     out = tmp_path / "out"
 
-    result = replay(mode="metro", data_dir=data_dir, out_dir=out, start=START, end=START + timedelta(hours=1))
+    result = replay(mode="metro", data_dir=data_dir, out_dir=out, start=START, end=END)
 
     assert result["alias_events"] == 0
     assert HistoryStore(out).read_completion_events([SERVICE_DATE]).events == ()
@@ -92,7 +94,7 @@ def test_exact_matches_replay_without_aliases(tmp_path):
     data_dir = _data_dir(tmp_path, trip_id=STATIC_ID)
     out = tmp_path / "out"
 
-    replay(mode="vline", data_dir=data_dir, out_dir=out, start=START, end=START + timedelta(hours=1))
+    replay(mode="vline", data_dir=data_dir, out_dir=out, start=START, end=END)
 
     completions = HistoryStore(out).read_completion_events([SERVICE_DATE]).events
     assert [c.trip_id for c in completions] == [STATIC_ID]

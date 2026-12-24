@@ -15,7 +15,11 @@ list (CLAUDE.md's documented data-source fact): a stop counts as the
 GENUINE terminus only once TU reports it with an arrival value and NO
 departure value -- the same signal station.py uses to render "at genuine
 terminus" for live station state, applied here to detect trip *completion*
-instead.
+instead. That shape alone is not an arrival: TU carries it as a PREDICTION
+for minutes (Metro) or hours (V/Line) beforehand, and keeps revising it. So
+a trip only completes once the feed's own timestamp has passed the arrival
+time, which is when the operator stops revising it. A trip that leaves the
+feed before then was never seen to arrive, and ends as `undetermined_gap`.
 
 By design: a trip that drops off tracking before reaching its terminus
 (coverage gap, ghost-timeout) still gets an honest `undetermined_gap`
@@ -47,7 +51,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from typing import Callable, Literal
+from typing import Callable, Literal, Mapping
 
 from .eventlog import EventLog
 from .merge import TrainSnapshot
@@ -147,6 +151,12 @@ class TripCompletionTracker:
         # `_evict_stale` rather than tied to a service_date boundary.
         self._finalized: dict[str, datetime] = {}
 
+    def restore_finalized(self, finalized: Mapping[str, datetime]) -> None:
+        """Seed the double-emission guard with trips finalized before a
+        restart. A finished trip can stay in the feed for a while, so a
+        fresh process would otherwise record its outcome a second time."""
+        self._finalized.update(finalized)
+
     def tick(
         self,
         snapshots: dict[str, TrainSnapshot],
@@ -213,10 +223,14 @@ class TripCompletionTracker:
                 (stu for stu in snapshot.stop_time_updates if stu.stop_id == pending.terminus_stop_id),
                 None,
             )
+            # The feed's timestamp, not the cycle's: during an upstream outage
+            # a stale prediction must not turn into an arrival by itself.
+            feed_time = snapshot.schedule_updated_at or cycle_time
             if (
                 terminus_stu is not None
                 and terminus_stu.arrival_time is not None
                 and terminus_stu.departure_time is None
+                and int(terminus_stu.arrival_time) <= feed_time.timestamp()
             ):
                 # `StopTimeUpdate.arrival_time` is typed `int | None` but is
                 # actually a string at runtime -- protobuf's JSON mapping

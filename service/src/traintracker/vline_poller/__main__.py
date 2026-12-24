@@ -11,7 +11,7 @@ import asyncio
 import logging
 import os
 import signal
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -31,7 +31,7 @@ from ..poller import healthcheck
 from ..poller.loop import CycleResult, PollerLoop
 from ..poller.raw_buffer import raw_buffer_from_env
 from ..redaction import configure_logging
-from ..state.completion import DistanceCategory, TripCompletionTracker
+from ..state.completion import FINALIZED_RETENTION_S, DistanceCategory, TripCompletionTracker
 from ..state.delay_model import load_delay_model
 from ..state.delay_observation import DelayObservationTracker
 from ..state.eventhub import InProcessEventHub
@@ -120,6 +120,11 @@ async def main() -> int:
     completion_tracker = TripCompletionTracker(
         completion_log, schedule_cache.terminus_for,
         mode="vline", distance_category_lookup=distance_category_lookup(schedule_cache),
+    )
+    completion_tracker.restore_finalized(
+        history.recently_finalized_trips(
+            datetime.now(timezone.utc), timedelta(seconds=FINALIZED_RETENTION_S)
+        )
     )
     # Same construction as Metro's poller -- feeds delay_observation_events,
     # which trains V/Line's own delay-prediction model below. V/Line has no

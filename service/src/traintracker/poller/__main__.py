@@ -46,7 +46,7 @@ from ..history.store import HistoryStore
 from ..insights.store import InsightsStore
 from ..metrics import Metrics
 from ..redaction import configure_logging
-from ..state.completion import TripCompletionTracker
+from ..state.completion import FINALIZED_RETENTION_S, TripCompletionTracker
 from ..state.delay_model import load_delay_model
 from ..state.delay_observation import DelayObservationTracker
 from ..state.headway import HeadwayTracker
@@ -262,6 +262,11 @@ async def main() -> int:
     # station-schedule feature already constructed above, so this needs no
     # new I/O path of its own.
     completion_tracker = TripCompletionTracker(completion_log, schedule_cache.terminus_for)
+    completion_tracker.restore_finalized(
+        history.recently_finalized_trips(
+            datetime.now(timezone.utc), timedelta(seconds=FINALIZED_RETENTION_S)
+        )
+    )
     # Delay/ETA-prediction, step one: the observation logger builds
     # training data for that feature. Same terminus lookup as
     # completion_tracker, no new I/O path here either.

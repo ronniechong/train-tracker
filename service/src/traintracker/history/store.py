@@ -32,7 +32,7 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
@@ -505,6 +505,35 @@ class HistoryStore:
         return CompletionEventsWindow(
             events=tuple(events), days_covered=tuple(covered), days_missing=tuple(missing),
         )
+
+    def recently_finalized_trips(self, now: datetime, within: timedelta) -> dict[str, datetime]:
+        """trip_id -> when its outcome was last recorded, for outcomes
+        recorded in the `within` before `now`. Reads every partition that
+        window touches, since a restart just after the day boundary still
+        has to know about trips recorded just before it."""
+        cutoff = now - within
+        found: dict[str, datetime] = {}
+        service_date = service_date_for_instant(cutoff)
+        while service_date <= service_date_for_instant(now):
+            path = self.partition_path(service_date)
+            service_date += timedelta(days=1)
+            try:
+                conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            except sqlite3.OperationalError:
+                continue
+            try:
+                rows = conn.execute(
+                    "SELECT trip_id, recorded_at FROM trip_completion_events"
+                ).fetchall()
+            except sqlite3.OperationalError:
+                rows = []
+            finally:
+                conn.close()
+            for trip_id, recorded_at in rows:
+                at = datetime.fromisoformat(recorded_at)
+                if at > cutoff and (trip_id not in found or at > found[trip_id]):
+                    found[trip_id] = at
+        return found
 
     def read_delay_observations(self, service_dates: Sequence[date]) -> DelayObservationsWindow:
         """Same read pattern as `read_completion_events` (read-only,

@@ -111,25 +111,27 @@ def test_replay_fixture_produces_real_completion_outcomes(tmp_path):
     trip_ids_seen = {e.trip_id for e in completion_log.events}
     assert len(trip_ids_seen) == 482  # no double-emission across the whole replay
 
-    # The real breakdown for this slice, hand-verified against the raw
-    # capture before writing this assertion: 305 on_time, 6 late, 0 cancelled,
-    # 171 undetermined_gap. Asserted exactly, not as a loose range --
-    # this is a fixed, real recording, so the pipeline should reproduce it
-    # deterministically every run; a changed count here means a real
-    # regression in merge/terminus-resolution/completion logic, not noise.
-    assert counts == Counter(on_time=305, late=6, undetermined_gap=171)
+    # Asserted exactly, not as a loose range -- this is a fixed, real
+    # recording, so a changed count means a real change in merge/terminus-
+    # resolution/completion logic, not noise.
+    assert counts == Counter(on_time=293, late=7, undetermined_gap=182)
 
-    # Every one of the 171 undetermined_gap events is a pure capture-window
-    # truncation artifact (trip scheduled to terminate AFTER the capture's
-    # last cycle_time), not a genuine mid-window coverage gap -- confirmed
-    # by cross-checking each gap's scheduled_terminus_arrival against
-    # last_cycle_time. A real mid-window gap appearing here in a future rerun
-    # would mean a genuine coverage or tracking regression, not a fixture
-    # artifact, and is worth investigating rather than re-widening this
-    # assertion.
+    # Every gap but one is capture-window truncation: the feed's last word on
+    # the trip's arrival was still in the future when the capture ended (or
+    # it hadn't reached the terminus window yet). The exception left the feed
+    # about three minutes before its predicted arrival, so it was never seen
+    # to arrive.
     gaps = [e for e in completion_log.events if e.status == "undetermined_gap"]
-    tz = last_cycle_time.tzinfo
-    assert all(e.scheduled_terminus_arrival >= last_cycle_time.replace(tzinfo=tz) for e in gaps)
+    still_listed = {
+        entity["trip_update"]["trip"]["trip_id"]
+        for entity in latest_tu["entity"]
+        if "trip_update" in entity
+    }
+    left_early = {
+        e.trip_id for e in gaps
+        if e.trip_id not in still_listed and e.scheduled_terminus_arrival < last_cycle_time
+    }
+    assert left_early == {"02-GWY--57-T2-2020"}
 
     # This 3h07m slice happened to contain zero cancellations -- a real,
     # honest property of this specific recording, not an assumption the
