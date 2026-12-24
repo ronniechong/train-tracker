@@ -63,6 +63,16 @@ at its final stop, when it actually did, and how late (or early) it was.
 This is the simplest table to reason about: it's a straightforward
 scheduled-vs-actual comparison, computed after the trip has finished.
 
+**Definition change on 2026-12-25.** From about 09:17 that morning
+(Melbourne time), a trip is recorded once the feed's own timestamp has
+passed its arrival time. Rows recorded before then were written as soon as
+the feed listed a final-stop arrival, which is usually a forecast made a
+few minutes ahead (sometimes hours ahead for V/Line). Treat the arrival
+time, delay and on-time/late status in those older rows as DTP-predicted.
+You can tell how far ahead a row was written by comparing `recorded_at`
+with `actual_terminus_arrival`. A trip that leaves the feed shortly before
+arriving is now `undetermined_gap`, so expect slightly more of those.
+
 ### 2. `delay_observation_events` — how late was the train while it was still running?
 
 One row per delay reading taken *during* a trip, not just at the end.
