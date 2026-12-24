@@ -93,6 +93,14 @@ def test_alias_key_ignores_only_the_version_segment():
     assert alias_key("not-a-vline-id", VLINE_TRIP_ID_PATTERN) is None
 
 
+def test_alias_key_covers_special_day_timetables():
+    live = alias_key("01-ABY--1-UL-8605", VLINE_TRIP_ID_PATTERN)
+    assert live is not None
+    assert live == alias_key("01-ABY--4-UL-8605", VLINE_TRIP_ID_PATTERN)
+    assert live != alias_key("01-ABY--4-UX-8605", VLINE_TRIP_ID_PATTERN)
+    assert live != alias_key("01-ABY--4-T0-8605", VLINE_TRIP_ID_PATTERN)
+
+
 def test_accepted_alias_resolves_every_per_trip_lookup(tmp_path):
     cache = _cache(tmp_path)
     assert cache.terminus_for(LIVE_ID, SERVICE_DATE) is None

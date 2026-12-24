@@ -2,9 +2,11 @@
 
 The operator can roll the realtime feed onto a new trip_id version without
 republishing the static zip. For V/Line the trip_id is
-`<route>--<version>-T<n>-<trip number>`, and only the version segment
-changes, so a live trip can be paired with the static trip that has the same
-route, `T<n>` part and trip number, among trips active on its service date.
+`<route>--<version>-<timetable>-<trip number>`, where the timetable part is
+`T<n>` on regular days and `U<letter>` on special ones such as public
+holidays. Only the version segment changes, so a live trip can be paired with
+the static trip that has the same route, timetable part and trip number,
+among trips active on its service date.
 
 A pairing is only accepted when it is unambiguous and the live data agrees
 with the static schedule: every live stop's station is on the candidate's
@@ -26,7 +28,7 @@ from typing import Iterable, Mapping
 from ..state.merge import StopTimeUpdate
 from .gtfstime import gtfs_time_to_utc
 
-VLINE_TRIP_ID_PATTERN = re.compile(r"^(?P<prefix>.+--)(?P<version>\d+)(?P<suffix>-T\d+-\d+)$")
+VLINE_TRIP_ID_PATTERN = re.compile(r"^(?P<prefix>.+--)(?P<version>\d+)(?P<suffix>-(?:T\d+|U[A-Z])-\d+)$")
 
 MAX_TIME_DIFF_S = 120
 
