@@ -242,3 +242,28 @@ def test_old_service_dates_are_pruned(tmp_path):
     cache.resolve_aliases({}, NOW.replace(day=29))
 
     assert cache.active_alias_count == 0
+
+
+def test_resolved_join_pct_counts_accepted_pairings_only(tmp_path):
+    cache = _cache(tmp_path)
+    snapshots = {
+        LIVE_ID: _snapshot(),
+        "01-GEL--1-T0-9999": _snapshot(trip_id="01-GEL--1-T0-9999"),
+    }
+    assert cache.resolved_join_pct(snapshots, SERVICE_DATE) == 0.0
+
+    cache.resolve_aliases(snapshots, NOW)
+
+    assert cache.resolved_join_pct(snapshots, SERVICE_DATE) == 50.0
+
+
+def test_resolved_join_pct_counts_exact_matches(tmp_path):
+    cache = _cache(tmp_path)
+
+    assert cache.resolved_join_pct({STATIC_ID: _snapshot(trip_id=STATIC_ID)}, SERVICE_DATE) == 100.0
+
+
+def test_resolved_join_pct_is_unknown_without_a_pin(tmp_path):
+    cache = _cache(tmp_path)
+
+    assert cache.resolved_join_pct({LIVE_ID: _snapshot()}, date(2026, 11, 25)) is None

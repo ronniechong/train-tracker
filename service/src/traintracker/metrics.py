@@ -150,8 +150,9 @@ class Metrics:
         )
         self.static_join_pct = Gauge(
             "traintracker_static_join_pct",
-            "Share of today's scheduled live trip_ids found in the pinned "
-            "static snapshot, as of the last join check",
+            "Share of today's scheduled live trips resolved to a trip in the "
+            "pinned static snapshot, including accepted fallback pairings, "
+            "as of the last join check",
             registry=registry,
         )
         # NaN, not the default 0, which reads as a total join failure.
@@ -256,12 +257,14 @@ class Metrics:
 
         self.static_refresh_success_timestamp.set_function(last_success)
 
-    def record_join_check(self, check: JoinCheck) -> None:
+    def record_join_check(self, check: JoinCheck, resolved_pct: float | None = None) -> None:
+        """`resolved_pct` replaces the check's exact-match share for a mode
+        that also resolves trips through fallback pairings."""
+        exact_pct = check.join_pct
         if check.repinned_to is not None:
             self.static_repins_total.inc()
-            self.static_join_pct.set(check.repinned_join_pct)
-        else:
-            self.static_join_pct.set(check.join_pct)
+            exact_pct = check.repinned_join_pct
+        self.static_join_pct.set(exact_pct if resolved_pct is None else resolved_pct)
 
     def record_trip_aliases(self, events: Iterable[TripAliasEvent], active: int) -> None:
         for event in events:

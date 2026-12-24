@@ -16,8 +16,10 @@ from typing import Mapping
 
 from ..state.merge import StopTimeUpdate, TrainSnapshot
 from .gtfstime import gtfs_time_to_utc, service_date_for_instant
+from .joinrate import compute_join_rate
 from .next_service import SingleTransferService, find_next_service_single_transfer
 from .pinning import PinManifest
+from .repin import live_trip_refs
 from .routes import Route, find_routes_by_name, routes_from_zip_bytes
 from .schedule import (
     NextServiceLeg,
@@ -209,6 +211,24 @@ class PinnedScheduleCache:
     @property
     def active_alias_count(self) -> int:
         return len(self._aliases)
+
+    def resolved_join_pct(
+        self, snapshots: Mapping[str, TrainSnapshot], service_date: date
+    ) -> float | None:
+        """Share of the date's scheduled live trips that resolve to a static
+        trip, exactly or through an accepted fallback pairing. None if the
+        date has no pin."""
+        pin = self._pin_manifest.get(service_date)
+        if pin is None:
+            return None
+        parsed = self._load(pin.digest)
+        refs = live_trip_refs(snapshots, service_date)
+        resolved = frozenset(
+            ref.trip_id
+            for ref in refs
+            if self._resolve(parsed, ref.trip_id, service_date) in parsed.trips_by_id
+        )
+        return compute_join_rate(refs, resolved).join_pct_scheduled_only
 
     def _station_of(self, parsed: _ParsedSchedule, stop_id: str) -> str:
         stop = parsed.stops.get(stop_id)

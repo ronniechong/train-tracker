@@ -1,10 +1,11 @@
 import math
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from prometheus_client import CollectorRegistry, Counter
 
 from traintracker.gateway.client import Feed
+from traintracker.gtfs.repin import JoinCheck
 from traintracker.metrics import STALENESS_THRESHOLD_S, CountingEventLog, Metrics
 from traintracker.poller.breaker import CircuitBreaker
 from traintracker.poller.loop import CycleResult
@@ -200,6 +201,18 @@ def test_join_pct_is_unknown_until_the_first_check():
     registry = CollectorRegistry()
     Metrics(registry)
     assert math.isnan(registry.get_sample_value("traintracker_static_join_pct"))
+
+
+def test_join_pct_prefers_the_fallback_inclusive_share():
+    registry = CollectorRegistry()
+    metrics = Metrics(registry)
+    check = JoinCheck(date(2026, 12, 25), 50, "digest", 0.0)
+
+    metrics.record_join_check(check)
+    assert registry.get_sample_value("traintracker_static_join_pct") == 0.0
+
+    metrics.record_join_check(check, 98.0)
+    assert registry.get_sample_value("traintracker_static_join_pct") == 98.0
 
 
 def test_completion_series_exist_before_any_completion():

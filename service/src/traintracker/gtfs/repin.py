@@ -50,7 +50,7 @@ class JoinCheck:
     repinned_join_pct: float | None = None
 
 
-def _live_trip_refs(
+def live_trip_refs(
     snapshots: Mapping[str, TrainSnapshot], service_date: date
 ) -> list[RealtimeTripRef]:
     wanted = service_date.strftime("%Y%m%d")
@@ -103,7 +103,7 @@ class SnapshotSelector:
 
     def check(self, snapshots: Mapping[str, TrainSnapshot], now: datetime) -> JoinCheck | None:
         service_date = service_date_for_instant(now)
-        refs = _live_trip_refs(snapshots, service_date)
+        refs = live_trip_refs(snapshots, service_date)
         if len(refs) < MIN_LIVE_TRIPS:
             return None
 

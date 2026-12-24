@@ -179,8 +179,6 @@ async def main() -> int:
             except Exception:
                 logger.exception("static join check failed")
                 join_check = None
-            if join_check is not None:
-                metrics.record_join_check(join_check)
             try:
                 alias_events = schedule_cache.resolve_aliases(store.latest_snapshots, cycle_start)
                 for event in alias_events:
@@ -188,6 +186,16 @@ async def main() -> int:
                 metrics.record_trip_aliases(alias_events, schedule_cache.active_alias_count)
             except Exception:
                 logger.exception("trip alias resolution failed")
+            if join_check is not None:
+                # After alias resolution, so this cycle's pairings count.
+                resolved_pct = None
+                try:
+                    resolved_pct = schedule_cache.resolved_join_pct(
+                        store.latest_snapshots, join_check.service_date
+                    )
+                except Exception:
+                    logger.exception("resolved join rate failed")
+                metrics.record_join_check(join_check, resolved_pct)
             hub.publish(cycle_start)
             if should_ping_deadman(result):
                 await healthcheck.ping(healthcheck_client, os.environ.get(VLINE_PING_URL_ENV))
