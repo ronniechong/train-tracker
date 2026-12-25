@@ -125,7 +125,8 @@ def run_archive_pass(
     token: str,
     now: datetime,
 ) -> ArchiveRunResult:
-    archived = archived_days(repo_id, token)
+    upload_stats = UploadStats()
+    archived = archived_days(repo_id, token, stats=upload_stats)
     closed_days = _closed_local_days(history_dir, backup_dir, now)
 
     archived_ok: list[date] = []
@@ -134,7 +135,6 @@ def run_archive_pass(
     known_failures = _known_capture_failures(report_path)
     recovered: list[date] = []
     drift_findings: list[DriftFinding] = []
-    upload_stats = UploadStats()
 
     for service_date in closed_days:
         if is_day_fully_archived(
@@ -187,7 +187,7 @@ def run_archive_pass(
         if staged:
             upload_day(repo_id, token, staged, service_date, stats=upload_stats)
         for table in empty_tables:
-            record_empty_day(repo_id, token, table, service_date)
+            record_empty_day(repo_id, token, table, service_date, stats=upload_stats)
         if withheld:
             # Only recorded once everything else is uploaded, so a failed upload still retries.
             append_gap_report(

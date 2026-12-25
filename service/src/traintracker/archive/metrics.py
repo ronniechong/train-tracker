@@ -27,7 +27,7 @@ _HELP = {
     "archive_days_pending": "Closed local days not yet fully archived, as of the last pass.",
     "archive_days_pending_oldest_age_days": "Age in days of the oldest currently-pending day (0 if none pending).",
     "archive_capture_failed_days": "Days found in the last pass with no real rows in a required table.",
-    "archive_upload_retry_failures_total": "Upload attempt failures (including ones that eventually succeeded on retry) in the last pass.",
+    "archive_upload_retry_failures_total": "Failed Hugging Face calls (including ones that eventually succeeded on retry) in the last pass.",
 }
 
 

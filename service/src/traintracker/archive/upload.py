@@ -27,13 +27,13 @@ import json
 import logging
 import time
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
 from huggingface_hub import HfApi
-from huggingface_hub.errors import EntryNotFoundError
+from huggingface_hub.errors import EntryNotFoundError, LocalEntryNotFoundError
 
 from .schema import TABLE_INTRODUCED, TABLE_SCHEMAS
 
@@ -41,8 +41,8 @@ logger = logging.getLogger("traintracker.archive.upload")
 
 REPO_TYPE = "dataset"
 
-_UPLOAD_ATTEMPTS = 3
-_UPLOAD_BACKOFF_SECONDS = 5.0
+_HF_ATTEMPTS = 3
+_HF_BACKOFF_SECONDS = 5.0
 
 
 @dataclass
@@ -69,47 +69,84 @@ def _empty_days_manifest_path(table: str) -> str:
     return f"data/{table}/_empty_days.json"
 
 
-def _load_empty_days(repo_id: str, token: str, table: str) -> set[date]:
+def _with_retry[T](call: Callable[[], T], *, label: str, stats: UploadStats | None = None) -> T:
+    for attempt in range(1, _HF_ATTEMPTS + 1):
+        try:
+            return call()
+        except Exception as exc:  # noqa: BLE001 -- retried uniformly, re-raised if exhausted
+            if stats is not None:
+                stats.retry_failures += 1
+            logger.warning("%s: attempt %d/%d failed: %s", label, attempt, _HF_ATTEMPTS, exc)
+            if attempt == _HF_ATTEMPTS:
+                raise
+            time.sleep(_HF_BACKOFF_SECONDS)
+    raise AssertionError("unreachable")
+
+
+def _load_empty_days(
+    repo_id: str, token: str, table: str, stats: UploadStats | None = None
+) -> set[date]:
     api = HfApi()
-    try:
-        local_path = api.hf_hub_download(
-            repo_id=repo_id,
-            repo_type=REPO_TYPE,
-            token=token,
-            filename=_empty_days_manifest_path(table),
-        )
-    except EntryNotFoundError:
+    filename = _empty_days_manifest_path(table)
+
+    def download() -> str | None:
+        try:
+            return api.hf_hub_download(
+                repo_id=repo_id, repo_type=REPO_TYPE, token=token, filename=filename
+            )
+        except LocalEntryNotFoundError:
+            # Subclass of EntryNotFoundError, but means "couldn't reach the Hub": reading
+            # it as "no manifest" would overwrite the real one with a single day.
+            raise
+        except EntryNotFoundError:
+            return None
+
+    local_path = _with_retry(download, label=f"download {filename}", stats=stats)
+    if local_path is None:
         return set()
     with open(local_path) as f:
         raw = json.load(f)
     return {date.fromisoformat(d) for d in raw}
 
 
-def record_empty_day(repo_id: str, token: str, table: str, service_date: date) -> None:
+def record_empty_day(
+    repo_id: str, token: str, table: str, service_date: date, stats: UploadStats | None = None
+) -> None:
     """Mark `table` as genuinely zero-row for `service_date` -- called
     instead of uploading a Parquet file for it (see module docstring)."""
-    existing = _load_empty_days(repo_id, token, table)
+    existing = _load_empty_days(repo_id, token, table, stats)
     existing.add(service_date)
     payload = json.dumps(sorted(d.isoformat() for d in existing), indent=2)
     api = HfApi()
-    api.upload_file(
-        path_or_fileobj=payload.encode(),
-        path_in_repo=_empty_days_manifest_path(table),
-        repo_id=repo_id,
-        repo_type=REPO_TYPE,
-        token=token,
-        commit_message=f"archive {service_date.isoformat()}: {table} empty (0 rows)",
+    path_in_repo = _empty_days_manifest_path(table)
+    _with_retry(
+        lambda: api.upload_file(
+            path_or_fileobj=payload.encode(),
+            path_in_repo=path_in_repo,
+            repo_id=repo_id,
+            repo_type=REPO_TYPE,
+            token=token,
+            commit_message=f"archive {service_date.isoformat()}: {table} empty (0 rows)",
+        ),
+        label=f"upload {path_in_repo}",
+        stats=stats,
     )
 
 
-def archived_days(repo_id: str, token: str) -> dict[str, set[date]]:
+def archived_days(
+    repo_id: str, token: str, stats: UploadStats | None = None
+) -> dict[str, set[date]]:
     """table -> set of service_dates already present in the repo, parsed
     from the repo's own file listing, unioned with each table's empty-days
     manifest (see module docstring). One file-listing HTTP call for the
     whole repo, plus one manifest download per table -- cheap enough to
     call once per archiver run."""
     api = HfApi()
-    files = api.list_repo_files(repo_id=repo_id, repo_type=REPO_TYPE, token=token)
+    files = _with_retry(
+        lambda: api.list_repo_files(repo_id=repo_id, repo_type=REPO_TYPE, token=token),
+        label="list repo files",
+        stats=stats,
+    )
     result: dict[str, set[date]] = defaultdict(set)
     for table in TABLE_SCHEMAS:
         prefix = f"data/{table}/"
@@ -121,7 +158,7 @@ def archived_days(repo_id: str, token: str) -> dict[str, set[date]]:
                 result[table].add(date.fromisoformat(stem))
             except ValueError:
                 continue  # not one of our own files; leave it alone
-        result[table] |= _load_empty_days(repo_id, token, table)
+        result[table] |= _load_empty_days(repo_id, token, table, stats)
     return dict(result)
 
 
@@ -134,43 +171,6 @@ def is_day_fully_archived(
         or service_date < TABLE_INTRODUCED.get(table, date.min)
         for table in TABLE_SCHEMAS
     )
-
-
-def _upload_with_retry(
-    api: HfApi,
-    *,
-    path: Path,
-    path_in_repo: str,
-    repo_id: str,
-    token: str,
-    commit_message: str,
-    attempts: int = _UPLOAD_ATTEMPTS,
-    backoff_seconds: float = _UPLOAD_BACKOFF_SECONDS,
-    stats: UploadStats | None = None,
-) -> None:
-    last_error: Exception | None = None
-    for attempt in range(attempts):
-        try:
-            api.upload_file(
-                path_or_fileobj=path,
-                path_in_repo=path_in_repo,
-                repo_id=repo_id,
-                repo_type=REPO_TYPE,
-                token=token,
-                commit_message=commit_message,
-            )
-            return
-        except Exception as exc:  # noqa: BLE001 -- retried uniformly, re-raised if exhausted
-            last_error = exc
-            if stats is not None:
-                stats.retry_failures += 1
-            logger.warning(
-                "upload attempt %d/%d failed for %s: %s", attempt + 1, attempts, path_in_repo, exc
-            )
-            if attempt < attempts - 1:
-                time.sleep(backoff_seconds)
-    assert last_error is not None
-    raise last_error
 
 
 def upload_day(
@@ -188,12 +188,16 @@ def upload_day(
     table, not the whole day over again."""
     api = HfApi()
     for table, path in staged_paths.items():
-        _upload_with_retry(
-            api,
-            path=path,
-            path_in_repo=remote_path(table, service_date),
-            repo_id=repo_id,
-            token=token,
-            commit_message=f"archive {service_date.isoformat()}: {table}",
+        path_in_repo = remote_path(table, service_date)
+        _with_retry(
+            lambda: api.upload_file(
+                path_or_fileobj=path,
+                path_in_repo=path_in_repo,
+                repo_id=repo_id,
+                repo_type=REPO_TYPE,
+                token=token,
+                commit_message=f"archive {service_date.isoformat()}: {table}",
+            ),
+            label=f"upload {path_in_repo}",
             stats=stats,
         )

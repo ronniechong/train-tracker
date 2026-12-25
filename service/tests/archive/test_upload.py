@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from huggingface_hub.errors import EntryNotFoundError
+from huggingface_hub.errors import EntryNotFoundError, LocalEntryNotFoundError
 
 from traintracker.archive.upload import (
     UploadStats,
@@ -176,3 +176,58 @@ def test_upload_day_stats_count_every_failed_attempt(mock_hf_api_cls, mock_sleep
     upload_day("whitemanjuu/train-tracker", "fake-token", staged, date(2026, 8, 7), stats=stats)
 
     assert stats.retry_failures == 1
+
+
+@patch("traintracker.archive.upload.time.sleep")
+@patch("traintracker.archive.upload.HfApi")
+def test_record_empty_day_retries_dropped_connections(mock_hf_api_cls, mock_sleep, tmp_path):
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('["2026-08-06"]')
+    mock_api = MagicMock()
+    mock_api.hf_hub_download.side_effect = [RuntimeError("blip"), str(manifest)]
+    mock_api.upload_file.side_effect = [RuntimeError("blip"), None]
+    mock_hf_api_cls.return_value = mock_api
+
+    stats = UploadStats()
+    record_empty_day("owner/repo", "fake-token", "poll_gap_events", date(2026, 8, 7), stats=stats)
+
+    assert mock_api.upload_file.call_count == 2
+    payload = mock_api.upload_file.call_args.kwargs["path_or_fileobj"]
+    assert json.loads(payload) == ["2026-08-06", "2026-08-07"]
+    assert stats.retry_failures == 2
+
+
+@pytest.mark.parametrize("error", [RuntimeError("down"), LocalEntryNotFoundError("offline")])
+@patch("traintracker.archive.upload.time.sleep")
+@patch("traintracker.archive.upload.HfApi")
+def test_record_empty_day_never_overwrites_a_manifest_it_could_not_read(
+    mock_hf_api_cls, mock_sleep, error
+):
+    mock_api = MagicMock()
+    mock_api.hf_hub_download.side_effect = error
+    mock_hf_api_cls.return_value = mock_api
+
+    with pytest.raises(type(error)):
+        record_empty_day("owner/repo", "fake-token", "poll_gap_events", date(2026, 8, 7))
+
+    assert mock_api.hf_hub_download.call_count == 3
+    mock_api.upload_file.assert_not_called()
+
+
+@patch("traintracker.archive.upload.time.sleep")
+@patch("traintracker.archive.upload.HfApi")
+def test_archived_days_retries_listing_but_not_a_missing_manifest(mock_hf_api_cls, mock_sleep):
+    mock_api = MagicMock()
+    mock_api.list_repo_files.side_effect = [
+        RuntimeError("blip"),
+        ["data/ghost_events/year=2026/month=08/2026-08-07.parquet"],
+    ]
+    mock_api.hf_hub_download.side_effect = EntryNotFoundError("no manifest")
+    mock_hf_api_cls.return_value = mock_api
+
+    stats = UploadStats()
+    result = archived_days("owner/repo", "fake-token", stats=stats)
+
+    assert result["ghost_events"] == {date(2026, 8, 7)}
+    assert stats.retry_failures == 1
+    mock_sleep.assert_called_once()
