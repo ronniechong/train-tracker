@@ -33,6 +33,10 @@ class RawFrame:
     payload: bytes
 
 
+def pack_frame(fetched_at: datetime, payload: bytes) -> bytes:
+    return _HEADER.pack(int(fetched_at.timestamp() * 1000), len(payload)) + payload
+
+
 def _hour_path(root: Path, feed: str, at: datetime) -> Path:
     at = at.astimezone(timezone.utc)
     return root / feed / at.strftime("%Y-%m-%d") / f"{at:%H}.bin.gz"
@@ -58,7 +62,7 @@ class RawFeedBuffer:
         try:
             path = _hour_path(self._root, feed, fetched_at)
             path.parent.mkdir(parents=True, exist_ok=True)
-            frame = _HEADER.pack(int(fetched_at.timestamp() * 1000), len(payload)) + payload
+            frame = pack_frame(fetched_at, payload)
             with open(path, "ab") as fh:
                 fh.write(gzip.compress(frame, compresslevel=6))
             written: int | None = len(payload)
