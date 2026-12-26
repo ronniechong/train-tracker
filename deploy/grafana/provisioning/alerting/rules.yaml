@@ -104,7 +104,7 @@ groups:
           - refId: A
             datasourceUid: prometheus
             model:
-              expr: "up{job=\"train-tracker-poller\"} == 0"
+              expr: "up{job=\"train-tracker-poller\"} == bool 0"
               instant: true
               refId: A
             relativeTimeRange:
@@ -170,7 +170,7 @@ groups:
           - refId: A
             datasourceUid: prometheus
             model:
-              expr: "up{job=\"train-tracker-vline-poller\"} == 0"
+              expr: "up{job=\"train-tracker-vline-poller\"} == bool 0"
               instant: true
               refId: A
             relativeTimeRange:
