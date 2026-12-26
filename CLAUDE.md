@@ -48,6 +48,13 @@ gaps are recorded, staleness is displayed, inferences are labelled as inferences
   Unlike the realtime feeds, this endpoint sends real `ETag`/`Last-Modified`
   headers — check before downloading, don't pull 270MB on every run.
 
+- Metro buses (`traintracker.bus`) use the same API and key under `/bus`.
+  Static mode `4`. Live bus trip_ids are sometimes wrapped
+  (`vic:14200:_:H:aus._200_14-200--1-MF37-200004_20261221`, `H`/`R` =
+  direction 0/1) or differ from the timetable only in the middle part. Never
+  join buses on route_id. The vehicle feed is empty with a frozen header from
+  about 01:40 to 04:30, and lists finished trips for ~13 minutes.
+
 ## Settled technical decisions (do not re-litigate silently — flag first)
 
 | Decision | Choice | Revisit if |
@@ -58,6 +65,8 @@ gaps are recorded, staleness is displayed, inferences are labelled as inferences
 | Missing trains | live → coasting → ghost state machine, reason codes attached | Loop-gap metric ≥99% → dedicated in-loop state |
 | City Loop | Freeze-in-place + max-freeze timeout + teleport smoothing | Long-tail anomalies become common |
 | trip_id join | Direct join against per-service-day pinned static snapshot; the poller repins today to the best-matching stored snapshot when the live join drops below 90% (audited via `replaced_digest`). V/Line only: a live trip_id missing from the pin falls back to the unique active static trip sharing its route and trip number, accepted only if stations, stop_sequence and delay-implied times agree; every decision is logged to `trip_alias_events`, and delay-model training excludes fallback-matched trips by default | Fallback accepts trips later shown wrong, or Metro needs the same |
+| Bus timetable | SQLite index on disk (9 service days), not `PinnedScheduleCache`: the bus timetable is too large to hold in memory | — |
+| Bus trip match | Exact id, unwrapped id, previous index, then same line + trip number + start time + direction. No start-time-only match: it pairs buses with their neighbours | Match rate below 99% |
 | Trip completion | Recorded only once the feed's own timestamp has passed the terminus arrival time (before that it is a prediction); a trip that leaves the feed earlier ends as `undetermined_gap`. The once-per-trip guard is seeded from recent history at startup | Feed stops listing trips after arrival |
 | Staleness | Feed header age (>3–5min), NEVER entity count | — |
 | Storage | Day-partitioned SQLite keyed by SERVICE day; retention by file deletion | — |

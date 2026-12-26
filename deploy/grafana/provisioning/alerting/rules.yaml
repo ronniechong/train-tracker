@@ -531,3 +531,236 @@ groups:
             relativeTimeRange:
               from: 0
               to: 0
+
+      - uid: bus-poller-down
+        title: "bus-poller container down"
+        condition: C
+        for: 2m
+        labels:
+          severity: critical
+          project: train-tracker
+        annotations:
+          summary: "Prometheus can no longer scrape the bus-poller container at all."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            model:
+              expr: "up{job=\"train-tracker-bus-poller\"} == bool 0"
+              instant: true
+              refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+
+      - uid: bus-poller-crash-loop
+        title: "bus-poller crash-loop"
+        condition: C
+        for: 2m
+        labels:
+          severity: critical
+          project: train-tracker
+        annotations:
+          summary: "The bus-poller process has restarted more than twice in 15 minutes."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            model:
+              expr: "changes(process_start_time_seconds{job=\"train-tracker-bus-poller\"}[15m])"
+              instant: true
+              refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [2]
+              refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+
+      # Bus positions freeze every night, about 01:00-04:45 local.
+      # 13:00-20:00 UTC covers that under both AEST and AEDT.
+      - uid: bus-feed-stale
+        title: "Bus feed header stale"
+        condition: C
+        for: 5m
+        labels:
+          severity: warning
+          project: train-tracker
+        annotations:
+          summary: "[{{ $labels.feed }}] A bus feed's header timestamp hasn't advanced in over 10 minutes."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            model:
+              expr: "(time() - traintracker_bus_feed_last_changed_timestamp_seconds{feed=\"trip-updates\"} > 600) or ((time() - traintracker_bus_feed_last_changed_timestamp_seconds{feed=\"vehicle-positions\"} > 600) unless on () (hour() >= 13 < 20))"
+              instant: true
+              refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+
+      - uid: bus-match-low
+        title: "Bus trips not matching the timetable"
+        condition: C
+        for: 30m
+        labels:
+          severity: warning
+          project: train-tracker
+        annotations:
+          summary: "Under 95% of live buses match a timetable trip. Either the feed's trip id format changed or the timetable index is out of date."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            model:
+              expr: "(traintracker_bus_match_pct < bool 95) * (traintracker_bus_live_buses > bool 50)"
+              instant: true
+              refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+
+      - uid: bus-index-expiring
+        title: "Bus timetable index running out"
+        condition: C
+        for: 15m
+        labels:
+          severity: warning
+          project: train-tracker
+        annotations:
+          summary: "The bus timetable index covers fewer than 3 days after today: the nightly build has been failing."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            model:
+              expr: "traintracker_bus_index_days_ahead < bool 3"
+              instant: true
+              refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+
+      - uid: bus-auth-rejected
+        title: "Bus API key rejected"
+        condition: C
+        for: 5m
+        labels:
+          severity: critical
+          project: train-tracker
+        annotations:
+          summary: "The bus feeds are rejecting the API key."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            model:
+              expr: "traintracker_bus_auth_rejected"
+              instant: true
+              refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+              refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+
+      - uid: bus-raw-repo-size
+        title: "Raw bus archive over 20 GB"
+        condition: C
+        for: 15m
+        labels:
+          severity: warning
+          project: train-tracker
+        annotations:
+          summary: "The raw bus feed dataset has passed 20 GB and needs trimming."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            model:
+              expr: "bus_raw_repo_bytes"
+              instant: true
+              refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+          - refId: C
+            datasourceUid: "__expr__"
+            model:
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [20000000000]
+              refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0

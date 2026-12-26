@@ -16,3 +16,7 @@ scrape_configs:
     scrape_interval: 15s
     static_configs:
       - targets: ["poller:9109"]
+  - job_name: train-tracker-bus-poller
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["bus-poller:9111"]

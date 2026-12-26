@@ -69,7 +69,7 @@ def _empty_days_manifest_path(table: str) -> str:
     return f"data/{table}/_empty_days.json"
 
 
-def _with_retry[T](call: Callable[[], T], *, label: str, stats: UploadStats | None = None) -> T:
+def with_retry[T](call: Callable[[], T], *, label: str, stats: UploadStats | None = None) -> T:
     for attempt in range(1, _HF_ATTEMPTS + 1):
         try:
             return call()
@@ -101,7 +101,7 @@ def _load_empty_days(
         except EntryNotFoundError:
             return None
 
-    local_path = _with_retry(download, label=f"download {filename}", stats=stats)
+    local_path = with_retry(download, label=f"download {filename}", stats=stats)
     if local_path is None:
         return set()
     with open(local_path) as f:
@@ -119,7 +119,7 @@ def record_empty_day(
     payload = json.dumps(sorted(d.isoformat() for d in existing), indent=2)
     api = HfApi()
     path_in_repo = _empty_days_manifest_path(table)
-    _with_retry(
+    with_retry(
         lambda: api.upload_file(
             path_or_fileobj=payload.encode(),
             path_in_repo=path_in_repo,
@@ -142,7 +142,7 @@ def archived_days(
     whole repo, plus one manifest download per table -- cheap enough to
     call once per archiver run."""
     api = HfApi()
-    files = _with_retry(
+    files = with_retry(
         lambda: api.list_repo_files(repo_id=repo_id, repo_type=REPO_TYPE, token=token),
         label="list repo files",
         stats=stats,
@@ -189,7 +189,7 @@ def upload_day(
     api = HfApi()
     for table, path in staged_paths.items():
         path_in_repo = remote_path(table, service_date)
-        _with_retry(
+        with_retry(
             lambda: api.upload_file(
                 path_or_fileobj=path,
                 path_in_repo=path_in_repo,

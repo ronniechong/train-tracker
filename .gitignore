@@ -14,12 +14,14 @@ docker-compose.override.yml
 # committed web/src/data/geometry.json (the frontend's bundled static
 # geometry file).
 /deploy/data/
+/deploy/bus-data/
 *.db
 *.db-*
 spike/captures/
 *.pb
 *.ndjson
 *.zip
+!/service/tests/fixtures/bus/bus_static.zip
 
 # --- python ---
 .venv/
