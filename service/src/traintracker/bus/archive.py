@@ -17,6 +17,7 @@ import logging
 import lzma
 import os
 import shutil
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -28,7 +29,7 @@ from ..archive.metrics import write_textfile_metrics
 from ..archive.run import ArchiveRunResult
 from ..archive.upload import REPO_TYPE, UploadStats, with_retry
 from ..poller.healthcheck import ping
-from ..poller.raw_buffer import pack_frame, read_frames
+from ..poller.raw_buffer import _HEADER, RawFrame, pack_frame, read_frames
 from ..redaction import configure_logging
 
 logger = logging.getLogger("traintracker.bus.archive")
@@ -83,6 +84,14 @@ def pack_day(raw_dir: Path, feed: str, day: date, dest: Path) -> PackedDay:
     with dest.open("rb") as fh:
         digest = hashlib.file_digest(fh, "sha256").hexdigest()
     return PackedDay(dest, digest, frames)
+
+
+def unpack_day(path: Path) -> Iterator[RawFrame]:
+    """The frames of an archived day, as `pack_day` wrote them."""
+    with lzma.open(path) as fh:
+        while header := fh.read(_HEADER.size):
+            ms, length = _HEADER.unpack(header)
+            yield RawFrame(datetime.fromtimestamp(ms / 1000, timezone.utc), fh.read(length))
 
 
 def upload_verified(api: HfApi, repo_id: str, packed: PackedDay, path_in_repo: str, stats: UploadStats) -> None:

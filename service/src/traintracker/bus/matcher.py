@@ -95,19 +95,32 @@ def match_trip(ref: LiveTripRef, current: BusIndex | None, previous: BusIndex | 
             exact = candidate_id == ref.trip_id
             return Match(MatchMethod.EXACT if exact else MatchMethod.UNWRAPPED, trip, index)
 
-    line, service_date, start_s = line_of(bare_id), _parse_date(ref.start_date), _parse_seconds(ref.start_time)
-    if line is None or service_date is None or start_s is None:
-        return Match(MatchMethod.UNMATCHED)
     for index in (current, previous):
         if index is None:
             continue
-        candidates = [
-            t for t in index.trips_starting_at(line, service_date, start_s)
-            if _trip_number(t.trip_id) == _trip_number(bare_id) and direction in (None, t.direction)
-        ]
-        if len(candidates) == 1:
-            return Match(MatchMethod.TRIP_NUMBER, candidates[0], index)
+        trip = _same_number(index, bare_id, direction, ref)
+        if trip is not None:
+            return Match(MatchMethod.TRIP_NUMBER, trip, index)
     return Match(MatchMethod.UNMATCHED)
+
+
+def _same_number(index: BusIndex, bare_id: str, direction: int | None, ref: LiveTripRef) -> StaticTrip | None:
+    line, service_date, start_s = line_of(bare_id), _parse_date(ref.start_date), _parse_seconds(ref.start_time)
+    if line is None or service_date is None or start_s is None:
+        return None
+    candidates = [
+        t for t in index.trips_starting_at(line, service_date, start_s)
+        if _trip_number(t.trip_id) == _trip_number(bare_id) and direction in (None, t.direction)
+    ]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def trip_in(index: BusIndex, match: Match, ref: LiveTripRef) -> StaticTrip | None:
+    """The matched trip as `index` lists it. A trip matched in the previous
+    index can be in the current one under a regenerated id."""
+    if match.trip is None or match.index is index:
+        return match.trip
+    return index.trip(match.trip.trip_id) or _same_number(index, match.trip.trip_id, match.trip.direction, ref)
 
 
 class TripMatcher:

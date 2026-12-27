@@ -111,6 +111,12 @@ def _load(db: sqlite3.Connection, zf: zipfile.ZipFile, service_dates: list[date]
             "INSERT INTO stop VALUES (?, ?, ?, ?, ?)",
             (n, r["stop_id"], r["stop_name"], float(r["stop_lat"]), float(r["stop_lon"])),
         )
+        # The link's query string is only click tracking.
+        url = (r.get("stop_url") or "").partition("?")[0]
+        db.execute(
+            "INSERT INTO stop_info VALUES (?, ?, ?)",
+            (n, r.get("platform_code") or "", url if url.startswith("https://") else ""),
+        )
 
     trips: dict[str, int] = {}
     shapes: set[str] = set()
@@ -158,6 +164,9 @@ def _load(db: sqlite3.Connection, zf: zipfile.ZipFile, service_dates: list[date]
         " end_s = (SELECT arr_s FROM stop_time WHERE trip = n ORDER BY seq DESC LIMIT 1)"
     )
     db.execute("DELETE FROM trip WHERE start_s IS NULL")
+    db.execute(
+        "INSERT INTO stop_route SELECT DISTINCT st.stop, t.route_id FROM stop_time st JOIN trip t ON t.n = st.trip"
+    )
     db.execute("CREATE INDEX trip_line_start ON trip (line, start_s)")
 
 
