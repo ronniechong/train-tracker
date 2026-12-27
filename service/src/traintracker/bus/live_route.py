@@ -190,7 +190,7 @@ def _arrivals(
     along = _along(bus)
     by_seq = {p.seq: p for p in predicted or ()}
     first_listed = min(by_seq, default=None)
-    delays = _delays(trip, by_seq, day_start)
+    delays = delays_by_stop(trip, by_seq, day_start)
     overdue = not cancelled and bus is None and not predicted and now > day_start + trip.dep_s[0] + NOT_TRACKED_AFTER_S
 
     rows = []
@@ -231,7 +231,7 @@ def _arrivals(
     return rows
 
 
-def _delays(trip: TimetableTrip, by_seq: dict[int, StopPrediction], day_start: float) -> list[float | None]:
+def delays_by_stop(trip: TimetableTrip, by_seq: dict[int, StopPrediction], day_start: float) -> list[float | None]:
     """Seconds late at each stop from the first one listed. The feed often
     leaves stops out, above all the later ones. Between two listed stops the
     delay moves evenly from one to the other; after the last it is carried on,
@@ -270,7 +270,7 @@ def _next_stop(
     along = _along(bus)
     if along is not None:
         return next((i for i, s in enumerate(trip.pattern.stops) if s.dist_m >= along - AT_STOP_M), None)
-    delays = _delays(trip, {p.seq: p for p in predicted or ()}, day_start)
+    delays = delays_by_stop(trip, {p.seq: p for p in predicted or ()}, day_start)
     return next((i for i, late in enumerate(delays) if late is not None and day_start + trip.dep_s[i] + late >= now), None)
 
 
