@@ -68,11 +68,13 @@ def test_live_arrivals_refer_to_patterns_in_the_detail_response(served):
     detail = client.get("/api/bus/routes/305/1").json()
     live = client.get("/api/bus/routes/305/1/live").json()
     patterns = {p["id"]: p for p in detail["patterns"]}
-    assert all(p["line"] and p["stops"] for p in patterns.values())
+    assert all(p["line"] and p["stop_ids"] for p in patterns.values())
+    assert {s for p in patterns.values() for s in p["stop_ids"]} == {s["stop_id"] for s in detail["stops"]}
+    assert all("305" in {r["id"] for r in s["routes"]} for s in detail["stops"])
     assert live["stops"] and not live["positions"]["stale"]
     for stop in live["stops"]:
         for arrival in stop["arrivals"]:
-            assert patterns[arrival["pattern_id"]]["stops"][arrival["stop_index"]]["stop_id"] == stop["stop_id"]
+            assert patterns[arrival["pattern_id"]]["stop_ids"][arrival["stop_index"]] == stop["stop_id"]
 
 
 def test_stale_feeds_are_reported(served):

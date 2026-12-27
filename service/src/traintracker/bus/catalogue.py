@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from .index import BusIndex, PatternSample
+from .stops import StopInfo, describe
 
 
 def route_code(route_id: str) -> str:
@@ -100,6 +101,9 @@ class Catalogue:
         self.routes = _build_routes(index)
         self._by_code = {code.lower(): route for route in self.routes for code in route.codes}
         self._services = index.services_by_day()
+        self.stops: dict[str, StopInfo] = describe(
+            index.served_stops(), {record: route.id for route in self.routes for record in route.records}
+        )
 
     def find(self, code: str) -> Route | None:
         return self._by_code.get(code.lower())

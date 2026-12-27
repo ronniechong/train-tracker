@@ -18,7 +18,7 @@ from ..api.http_metrics import HttpMetricsMiddleware
 from ..api.limits import RateLimiter, RateLimitExceeded
 from ..gtfs.gtfstime import MELBOURNE_TZ
 from . import arrival_range
-from .catalogue import Route
+from .catalogue import PatternStop, Route
 from .last_seen import LastSeen
 from .live_route import ArrivalState, RouteView
 from .metrics import BusMetrics
@@ -46,18 +46,29 @@ class BusRoutesResponse(BaseModel):
     routes: list[BusRoute]
 
 
+class BusStopRoute(BaseModel):
+    id: str
+    number: str
+
+
 class BusStop(BaseModel):
     stop_id: str
     name: str
     lat: float
     lon: float
+    bay: str | None
+    url: str | None
+    near_station: str | None
+    routes: list[BusStopRoute]
+    # Routes across every same-named stop around this one, such as an interchange's bays.
+    place_route_count: int
 
 
 class BusPattern(BaseModel):
     id: str
     destinations: list[str]
     trips_today: int
-    stops: list[BusStop]
+    stop_ids: list[str]
     # [lon, lat] pairs, as GeoJSON orders them.
     line: list[tuple[float, float]]
 
@@ -66,6 +77,7 @@ class BusRouteDetailResponse(BaseModel):
     generated_at: datetime
     route: BusRoute
     direction: int
+    stops: list[BusStop]
     patterns: list[BusPattern]
 
 
@@ -163,6 +175,17 @@ def create_bus_app(
             last_seen_at=_utc(last_seen.at(route.codes)),
         )
 
+    def stop_detail(stop: PatternStop) -> BusStop:
+        info = view.catalogue.stops.get(stop.stop_id)
+        routes = [route for code in info.routes if (route := view.catalogue.find(code))] if info else []
+        return BusStop(
+            stop_id=stop.stop_id, name=stop.name, lat=stop.lat, lon=stop.lon,
+            bay=info.bay if info else None, url=info.url if info else None,
+            near_station=info.near_station if info else None,
+            routes=[BusStopRoute(id=r.id, number=r.number) for r in routes],
+            place_route_count=len(info.place_routes) if info else 0,
+        )
+
     def resolve(route_id: str, direction: int) -> Route:
         if view.catalogue is None:
             raise HTTPException(503, detail="timetable not loaded")
@@ -187,18 +210,20 @@ def create_bus_app(
     )
     async def route_detail(route_id: str, direction: int) -> BusRouteDetailResponse:
         route, now = resolve(route_id, direction), clock()
-        patterns = []
+        patterns, stops = [], {}
         for pattern, trips, destinations in view.timetable(route, direction).patterns(now.astimezone(ZoneInfo(MELBOURNE_TZ)).date()):
             shape = view.shape(pattern.shape_id)
+            stops.update((s.stop_id, s) for s in pattern.stops)
             patterns.append(
                 BusPattern(
                     id=pattern.id, destinations=destinations, trips_today=trips,
-                    stops=[BusStop(stop_id=s.stop_id, name=s.name, lat=s.lat, lon=s.lon) for s in pattern.stops],
+                    stop_ids=[s.stop_id for s in pattern.stops],
                     line=[(round(lon, 5), round(lat, 5)) for lat, lon in zip(shape.lat, shape.lon)] if shape else [],
                 )
             )
         return BusRouteDetailResponse(
-            generated_at=now, route=summary(route), direction=direction, patterns=patterns
+            generated_at=now, route=summary(route), direction=direction,
+            stops=[stop_detail(s) for s in stops.values()], patterns=patterns,
         )
 
     @app.get(

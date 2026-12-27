@@ -35,6 +35,8 @@ CREATE TABLE stop_time (
 CREATE TABLE shape (
     shape_id TEXT, seq INTEGER, lat REAL, lon REAL, dist REAL, PRIMARY KEY (shape_id, seq)
 ) WITHOUT ROWID;
+CREATE TABLE stop_info (stop INTEGER PRIMARY KEY, bay TEXT, url TEXT);
+CREATE TABLE stop_route (stop INTEGER, route_id TEXT, PRIMARY KEY (stop, route_id)) WITHOUT ROWID;
 """
 
 _TRIP_SELECT = (
@@ -74,6 +76,17 @@ class StaticStopTime:
     arr_s: int
     dep_s: int
     dist_m: float
+
+
+@dataclass(frozen=True, slots=True)
+class StopRow:
+    stop_id: str
+    name: str
+    lat: float
+    lon: float
+    bay: str
+    url: str
+    route_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +156,17 @@ class BusIndex:
 
     def route_records(self) -> list[tuple[str, str, str]]:
         return self._db.execute("SELECT route_id, short_name, long_name FROM route ORDER BY route_id").fetchall()
+
+    def served_stops(self) -> list[StopRow]:
+        """Empty for an index built before these tables existed."""
+        tables = {name for (name,) in self._db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if not {"stop_info", "stop_route"} <= tables:
+            return []
+        rows = self._db.execute(
+            "SELECT s.stop_id, s.name, s.lat, s.lon, i.bay, i.url, group_concat(r.route_id, '|')"
+            " FROM stop s JOIN stop_info i ON i.stop = s.n JOIN stop_route r ON r.stop = s.n GROUP BY s.n"
+        )
+        return [StopRow(*row[:6], tuple(row[6].split("|"))) for row in rows]
 
     def services_by_day(self) -> dict[date, frozenset[str]]:
         days: dict[date, set[str]] = {}

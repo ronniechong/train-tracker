@@ -22,9 +22,23 @@ Every route in the timetable: `id`, `number`, `name`, `directions` (each with
 ## `GET /api/bus/routes/{id}/{direction}`
 
 `patterns`: each distinct list of stops buses follow in this direction, the
-commonest today first, with `trips_today`, `destinations`, ordered `stops` and
+commonest today first, with `trips_today`, `destinations`, ordered `stop_ids` and
 the map `line` as `[lon, lat]` pairs. Covers the current and previous service
 day, so fetch it again each day.
+
+`stops`: every stop in those patterns, once.
+
+| Field | Source |
+|---|---|
+| `stop_id`, `name`, `lat`, `lon` | Timetable |
+| `bay` | Timetable; given for few stops, mostly at interchanges |
+| `url` | Timetable: the operator's page for the stop |
+| `routes` | Worked out: routes using this stop in the coming days |
+| `place_route_count` | Worked out: routes across all stops of the same name within 250 m, so an interchange's bays count together |
+| `near_station` | Worked out: closest Metro or V/Line station within 250 m in a straight line, not walking distance |
+
+There is no address, suburb or accessibility information in the timetable that
+is complete enough to use.
 
 ## `GET /api/bus/routes/{id}/{direction}/live`
 
