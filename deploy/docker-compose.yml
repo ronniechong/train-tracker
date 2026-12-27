@@ -168,8 +168,7 @@ services:
       ingress: {}
 
   # Metro buses. Its own container and data directory, with hard memory and
-  # CPU limits so it can't starve the rail pollers. Metrics only: no API, so
-  # it doesn't join `ingress`.
+  # CPU limits so it can't starve the rail pollers.
   bus-poller:
     build:
       context: ../service
@@ -189,6 +188,7 @@ services:
       HTTP_PROXY: http://egress-proxy:8888
       HTTPS_PROXY: http://egress-proxy:8888
       NO_PROXY: "localhost,127.0.0.1"
+      TT_CORS_ORIGINS: ${TT_CORS_ORIGINS:-}
     volumes:
       - ${TT_BUS_DATA_DIR:-./bus-data}:/data
     depends_on:
@@ -198,6 +198,7 @@ services:
       monitoring:
         aliases:
           - train-tracker-bus-poller
+      ingress: {}
 
   # Nightly one-shot jobs, run with `docker compose run --rm <name>`. The
   # profile keeps them out of a plain `docker compose up`.

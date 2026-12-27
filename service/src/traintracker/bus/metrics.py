@@ -60,10 +60,23 @@ class BusMetrics:
         self.raw_errors = Counter(
             "traintracker_bus_raw_feed_write_errors_total", "Failed raw buffer writes", registry=registry
         )
+        # Same names as the rail pollers', so the shared alerts and panels cover this job too.
+        self.http_requests = Counter(
+            "traintracker_http_requests_total", "HTTP requests by route template, method and status",
+            ["route", "method", "status"], registry=registry,
+        )
+        self.http_duration = Histogram(
+            "traintracker_http_request_duration_seconds", "Time to first byte by route template and method",
+            ["route", "method"], registry=registry,
+        )
         self._counted: set[LiveTripRef] = set()
         self._counted_from = ""
         for method in MatchMethod:
             self.trips_seen.labels(method=method.value)
+
+    def record_http_request(self, route: str, method: str, status: int, duration_s: float) -> None:
+        self.http_requests.labels(route=route, method=method, status=str(status)).inc()
+        self.http_duration.labels(route=route, method=method).observe(duration_s)
 
     def record_raw_write(self, feed: str, payload_bytes: int | None) -> None:
         if payload_bytes is None:

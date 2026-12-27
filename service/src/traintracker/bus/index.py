@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import sqlite3
 from array import array
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
+from itertools import groupby
 from pathlib import Path
 
 INDEX_GLOB = "bus-index-*.db"
@@ -75,6 +77,25 @@ class StaticStopTime:
 
 
 @dataclass(frozen=True, slots=True)
+class PatternSample:
+    """One trip standing in for all those of a route sharing its line on the map."""
+
+    route_id: str
+    direction: int
+    trips: int
+    headsigns: dict[str, int]
+    stops: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TripRow:
+    trip_id: str
+    service_id: str
+    headsign: str
+    shape_id: str
+
+
+@dataclass(frozen=True, slots=True)
 class Shape:
     lat: array
     lon: array
@@ -119,6 +140,42 @@ class BusIndex:
             (trip_id,),
         )
         return [StaticStopTime(*row) for row in rows]
+
+    def route_records(self) -> list[tuple[str, str, str]]:
+        return self._db.execute("SELECT route_id, short_name, long_name FROM route ORDER BY route_id").fetchall()
+
+    def services_by_day(self) -> dict[date, frozenset[str]]:
+        days: dict[date, set[str]] = {}
+        for day, service_id in self._db.execute("SELECT date, service_id FROM service_day"):
+            days.setdefault(date.fromisoformat(day), set()).add(service_id)
+        return {day: frozenset(services) for day, services in days.items()}
+
+    def pattern_samples(self) -> list[PatternSample]:
+        found: dict[tuple, tuple[int, dict[str, int]]] = {}
+        for route_id, direction, shape_id, headsign, n, count in self._db.execute(
+            "SELECT route_id, ifnull(direction, 0), shape_id, headsign, min(n), count(*) FROM trip"
+            " GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4"
+        ):
+            headsigns = found.setdefault((route_id, direction, shape_id), (n, {}))[1]
+            headsigns[headsign] = count
+        return [
+            PatternSample(
+                route_id, direction, sum(headsigns.values()), headsigns,
+                tuple(row[0] for row in self._db.execute("SELECT stop FROM stop_time WHERE trip = ? ORDER BY seq", (n,))),
+            )
+            for (route_id, direction, _), (n, headsigns) in found.items()
+        ]
+
+    def trips_with_stops(self, route_id: str, direction: int) -> Iterator[tuple[TripRow, list[StaticStopTime]]]:
+        rows = self._db.execute(
+            "SELECT t.trip_id, t.service_id, t.headsign, t.shape_id,"
+            " st.seq, s.stop_id, s.name, s.lat, s.lon, st.arr_s, st.dep_s, st.dist"
+            " FROM trip t CROSS JOIN stop_time st ON st.trip = t.n CROSS JOIN stop s ON s.n = st.stop"
+            " WHERE t.route_id = ? AND ifnull(t.direction, 0) = ? ORDER BY t.n, st.seq",
+            (route_id, direction),
+        )
+        for head, group in groupby(rows, key=lambda row: row[:4]):
+            yield TripRow(*head), [StaticStopTime(*row[4:]) for row in group]
 
     def shape(self, shape_id: str) -> Shape | None:
         lat, lon, dist = array("d"), array("d"), array("d")

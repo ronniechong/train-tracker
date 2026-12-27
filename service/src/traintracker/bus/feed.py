@@ -28,6 +28,7 @@ class StopPrediction:
     # Epoch seconds. None when the feed gives no arrival, as at a trip's origin.
     arrival: int | None
     departure: int | None
+    skipped: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +41,12 @@ class VehicleFeed:
 class TripFeed:
     header_ts: int
     predictions: dict[LiveTripRef, tuple[StopPrediction, ...]]
+    cancelled: frozenset[LiveTripRef] = frozenset()
+
+
+_TRIP = gtfs_realtime_pb2.TripDescriptor
+_CANCELLED = {_TRIP.CANCELED, _TRIP.DELETED}
+_SKIPPED = gtfs_realtime_pb2.TripUpdate.StopTimeUpdate.SKIPPED
 
 
 def _message(payload: bytes) -> gtfs_realtime_pb2.FeedMessage:
@@ -78,8 +85,12 @@ def parse_vehicle_positions(payload: bytes) -> VehicleFeed:
 def parse_trip_updates(payload: bytes) -> TripFeed:
     message = _message(payload)
     predictions = {}
+    cancelled = set()
     for entity in message.entity:
         if not entity.HasField("trip_update") or not entity.trip_update.trip.trip_id:
+            continue
+        if entity.trip_update.trip.schedule_relationship in _CANCELLED:
+            cancelled.add(_ref(entity.trip_update.trip))
             continue
         predictions[_ref(entity.trip_update.trip)] = tuple(
             StopPrediction(
@@ -87,7 +98,8 @@ def parse_trip_updates(payload: bytes) -> TripFeed:
                 stop_id=update.stop_id,
                 arrival=update.arrival.time if update.HasField("arrival") and update.arrival.time else None,
                 departure=update.departure.time if update.HasField("departure") and update.departure.time else None,
+                skipped=update.schedule_relationship == _SKIPPED,
             )
             for update in entity.trip_update.stop_time_update
         )
-    return TripFeed(message.header.timestamp, predictions)
+    return TripFeed(message.header.timestamp, predictions, frozenset(cancelled))

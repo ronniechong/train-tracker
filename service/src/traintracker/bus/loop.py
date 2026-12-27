@@ -19,6 +19,8 @@ from ..poller.breaker import CircuitBreaker
 from ..poller.raw_buffer import RawFeedBuffer
 from .feed import parse_trip_updates, parse_vehicle_positions
 from .index import BusIndex, index_files
+from .last_seen import LastSeen
+from .live_route import RouteView
 from .matcher import TripMatcher
 from .metrics import BusMetrics
 from .state import BusState
@@ -86,6 +88,7 @@ class BusPollLoop:
         metrics: BusMetrics,
         raw_buffer: RawFeedBuffer | None = None,
         breaker: CircuitBreaker | None = None,
+        last_seen: LastSeen | None = None,
     ):
         self._gateway = gateway
         self._metrics = metrics
@@ -93,8 +96,14 @@ class BusPollLoop:
         self._matcher = TripMatcher()
         self.state = BusState(self._matcher)
         self.breaker = breaker or CircuitBreaker(ladder=BACKOFF_LADDER_S)
-        self.indexes = IndexWatcher(index_dir, self.state.set_indexes)
+        self.view = RouteView(self.state)
+        self._last_seen = last_seen
+        self.indexes = IndexWatcher(index_dir, self._set_indexes)
         self._pruned_on: date | None = None
+
+    def _set_indexes(self, current: BusIndex | None, previous: BusIndex | None) -> None:
+        self.state.set_indexes(current, previous)
+        self.view.set_index(current)
 
     async def run_cycle(self, now: datetime) -> BusCycleResult:
         try:
@@ -135,6 +144,9 @@ class BusPollLoop:
 
         self.state.expire(now)
         self._prune(now)
+        self.view.refresh()
+        if self._last_seen is not None:
+            self._last_seen.record(self.state.buses.values(), now)
         result = BusCycleResult(frozenset(succeeded), auth_rejected, lowest)
         if result.healthy:
             self.breaker.record_success(now, lowest)

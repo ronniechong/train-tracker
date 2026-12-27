@@ -38,6 +38,7 @@ class BusState:
         self._trip_header = 0
         self._buses: dict[str, BusView] = {}
         self._predictions: dict[LiveTripRef, tuple[StopPrediction, ...]] = {}
+        self._cancelled: frozenset[LiveTripRef] = frozenset()
         self._shape = lru_cache(maxsize=SHAPE_CACHE_SIZE)(self._load_shape)
 
     @property
@@ -47,6 +48,21 @@ class BusState:
     @property
     def predictions(self) -> dict[LiveTripRef, tuple[StopPrediction, ...]]:
         return self._predictions
+
+    @property
+    def cancelled(self) -> frozenset[LiveTripRef]:
+        return self._cancelled
+
+    @property
+    def vehicle_header(self) -> int:
+        return self._vehicle_header
+
+    @property
+    def trip_header(self) -> int:
+        return self._trip_header
+
+    def match(self, ref: LiveTripRef) -> Match:
+        return self._matcher.match(ref)
 
     def set_indexes(self, current: BusIndex | None, previous: BusIndex | None) -> None:
         self._matcher.set_indexes(current, previous)
@@ -59,6 +75,7 @@ class BusState:
             return False
         self._trip_header = feed.header_ts
         self._predictions = feed.predictions
+        self._cancelled = feed.cancelled
         return True
 
     def apply_vehicle_positions(self, feed: VehicleFeed, now: datetime) -> bool:
