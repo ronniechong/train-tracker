@@ -1,5 +1,7 @@
 import hashlib
+import json
 import lzma
+import os
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -24,13 +26,17 @@ class FakeHub:
         self.files = {}
         self.corrupt = corrupt
         self.fail = fail
+        self.uploads = 0
 
     def upload_file(self, *, path_or_fileobj, path_in_repo, **_):
         if any(part in path_in_repo for part in self.fail):
             raise ConnectionError("down")
         self.files[path_in_repo] = path_or_fileobj.read_bytes()
+        self.uploads += 1
 
     def get_paths_info(self, repo_id, paths, **_):
+        if paths[0] not in self.files:
+            return []
         data = self.files[paths[0]] + (b"!" if self.corrupt else b"")
         return [SimpleNamespace(lfs=SimpleNamespace(sha256=hashlib.sha256(data).hexdigest()))]
 
@@ -96,6 +102,58 @@ def test_a_day_is_not_closed_until_after_midnight_utc(data_dir):
     raw = data_dir / "raw"
     assert archive.closed_days(raw, START + timedelta(days=1, minutes=5)) == []
     assert len(archive.closed_days(raw, START + timedelta(days=1, minutes=10))) == 2
+
+
+def _use_timetable(data_dir, name, content, downloaded):
+    gtfs = data_dir / "gtfs"
+    gtfs.mkdir(exist_ok=True)
+    (gtfs / name).write_bytes(content)
+    os.utime(gtfs / name, (downloaded.timestamp(),) * 2)
+    (gtfs / "source.json").write_text(json.dumps({"etag": "x", "file": name}))
+
+
+def test_a_timetable_is_uploaded_once_per_version(tmp_path):
+    hub = FakeHub()
+    # 16:10 UTC is already the next day in Melbourne.
+    _use_timetable(tmp_path, "metro-bus-aa.zip", b"one", datetime(2026, 12, 20, 16, 10, tzinfo=timezone.utc))
+    assert archive.archive_timetable(tmp_path, "me/raw", hub)
+    assert not archive.archive_timetable(tmp_path, "me/raw", hub)
+    _use_timetable(tmp_path, "metro-bus-bb.zip", b"two", datetime(2026, 12, 27, 16, 10, tzinfo=timezone.utc))
+    assert archive.archive_timetable(tmp_path, "me/raw", hub)
+    assert hub.uploads == 2
+    assert hub.files == {
+        "timetable/2026-12-21-metro-bus-aa.zip": b"one",
+        "timetable/2026-12-28-metro-bus-bb.zip": b"two",
+    }
+    assert (tmp_path / "gtfs" / "metro-bus-bb.zip").exists()
+
+
+def test_a_corrupted_timetable_upload_is_an_error(tmp_path):
+    _use_timetable(tmp_path, "metro-bus-aa.zip", b"one", START)
+    with pytest.raises(archive.UploadMismatchError):
+        archive.archive_timetable(tmp_path, "me/raw", FakeHub(corrupt=True))
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_no_success_ping_when_the_timetable_is_not_archived(data_dir, monkeypatch, broken):
+    if not broken:
+        _use_timetable(data_dir, "metro-bus-aa.zip", b"one", START)
+    pings = []
+
+    async def ping(url):
+        pings.append(url)
+
+    monkeypatch.setenv("HF_TOKEN", "t")
+    monkeypatch.setenv("HF_DATASET_REPO", "me/raw")
+    monkeypatch.setenv("TT_BUS_ARCHIVE_DEADMAN_PING_URL", "http://ping")
+    monkeypatch.setattr(archive, "DATA_DIR", data_dir)
+    monkeypatch.setattr(archive, "METRICS_PATH", data_dir / "archiver_bus.prom")
+    monkeypatch.setattr(archive, "HfApi", lambda token: FakeHub())
+    monkeypatch.setattr(archive, "_ping", ping)
+    assert archive.main() == 0
+    assert pings == ([] if broken else ["http://ping"])
+    # The raw days don't depend on the timetable.
+    assert _raw_days(data_dir) == []
 
 
 def test_refuses_to_run_without_credentials(monkeypatch):
