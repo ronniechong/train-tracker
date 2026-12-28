@@ -6,6 +6,7 @@ import httpx
 import pytest
 from prometheus_client import CollectorRegistry
 
+from traintracker.bus import live_route
 from traintracker.bus.loop import BusPollLoop
 from traintracker.bus.metrics import BusMetrics
 from traintracker.gateway.client import Feed, FeedResponse, GatewayAuthError, ThrottleWindow
@@ -134,6 +135,32 @@ async def test_a_corrupt_new_index_keeps_the_old_one(first_polls, index_dir):
     await loop.run_cycle(now + timedelta(seconds=30))
     assert loop.indexes.current is not None
     assert registry.get_sample_value("traintracker_bus_match_pct") == 100
+
+
+async def test_a_failed_switch_keeps_the_old_index_and_is_retried(first_polls, index_dir, index_path, monkeypatch):
+    replies, now = first_polls
+    loop, _, registry = _loop(replies, index_dir)
+    await loop.run_cycle(now)
+    old = loop.view.timetable_version
+    shutil.copy(index_path, index_dir / "bus-index-20270101T000000Z.db")
+
+    real = live_route.Catalogue
+
+    def broken(index):
+        if "20270101" in index.path.name:
+            raise OSError("disk")
+        return real(index)
+
+    monkeypatch.setattr(live_route, "Catalogue", broken)
+    await loop.run_cycle(now + timedelta(seconds=30))
+    assert loop.view.timetable_version == old
+    route = loop.view.catalogue.find("580")
+    assert loop.view.live(route, 0, now).buses
+    assert registry.get_sample_value("traintracker_bus_match_pct") == 100
+
+    monkeypatch.setattr(live_route, "Catalogue", real)
+    await loop.run_cycle(now + timedelta(seconds=60))
+    assert loop.view.timetable_version == "20270101T000000Z"
 
 
 @pytest.mark.parametrize(

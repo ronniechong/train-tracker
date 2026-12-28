@@ -134,6 +134,7 @@ class BusLiveResponse(BaseModel):
     predictions: BusFeedStatus
     range_basis: RangeBasis
     buses: list[BusPosition]
+    unlisted_buses: int
     stops: list[BusStopArrivals]
 
 
@@ -252,6 +253,7 @@ def create_bus_app(
                 )
                 for b in live.buses
             ],
+            unlisted_buses=live.unlisted,
             stops=[
                 BusStopArrivals(
                     stop_id=stop_id,

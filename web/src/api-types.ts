@@ -332,5 +332,7 @@ export interface BusLive {
   predictions: BusFeedStatus
   range_basis: { measured_from: string; measured_to: string }
   buses: BusPosition[]
+  /** On this route, either direction, but on a trip missing from the timetable. */
+  unlisted_buses: number
   stops: { stop_id: string; arrivals: BusArrival[] }[]
 }

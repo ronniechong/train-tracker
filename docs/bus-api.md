@@ -53,6 +53,9 @@ Refreshes about every 30 seconds.
   `heading` (the route line's compass direction at the bus, `null` when off
   route), `bearing` (the feed's own, sometimes missing or backwards),
   `pattern_id` and `next_stop_index` into that pattern's stops.
+- `unlisted_buses`: how many more buses are reporting a position on this route,
+  in either direction, on a trip we can't find in the timetable. Mostly extra
+  services that were never published. They are not in `buses` or `stops`.
 - `stops`: up to 3 arrivals per stop within 90 minutes. A stop with none is
   left out. `last_stop` marks a trip that ends there.
 - `positions`, `predictions`: when each feed last updated, and whether it is

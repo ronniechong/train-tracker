@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
 
 import httpx
@@ -6,10 +7,10 @@ import pytest
 
 from traintracker.api.limits import RateLimiter
 from traintracker.bus.app import create_bus_app
-from traintracker.bus.feed import parse_trip_updates, parse_vehicle_positions
+from traintracker.bus.feed import VehicleFeed, parse_trip_updates, parse_vehicle_positions
 from traintracker.bus.last_seen import LastSeen
 from traintracker.bus.live_route import RouteView
-from traintracker.bus.matcher import TripMatcher
+from traintracker.bus.matcher import LiveTripRef, TripMatcher
 from traintracker.bus.state import BusState
 
 
@@ -75,6 +76,21 @@ def test_live_arrivals_refer_to_patterns_in_the_detail_response(served):
     for stop in live["stops"]:
         for arrival in stop["arrivals"]:
             assert patterns[arrival["pattern_id"]]["stop_ids"][arrival["stop_index"]] == stop["stop_id"]
+
+
+def test_buses_missing_from_the_timetable_are_counted_on_their_route(served):
+    state, _, _, now = served
+    client = _client(served)
+    paths = [f"/api/bus/routes/{r}/{d}/live" for r, d in (("580", 0), ("580", 1), ("305", 1))]
+    assert [client.get(p).json()["unlisted_buses"] for p in paths] == [0, 0, 0]
+    shown = len(client.get(paths[0]).json()["buses"])
+    known = next(iter(state.buses.values())).position
+    extra = replace(known, vehicle_id="extra", ref=LiveTripRef("42-580--1-Extra-9999", "20261221", "03:33:00"))
+    state.apply_vehicle_positions(
+        VehicleFeed(state.vehicle_header + 1, (*(b.position for b in state.buses.values()), extra)), now
+    )
+    assert [client.get(p).json()["unlisted_buses"] for p in paths] == [1, 1, 0]
+    assert len(client.get(paths[0]).json()["buses"]) == shown
 
 
 def test_stale_feeds_are_reported(served):

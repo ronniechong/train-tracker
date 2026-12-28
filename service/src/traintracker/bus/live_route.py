@@ -14,10 +14,10 @@ from zoneinfo import ZoneInfo
 
 from ..gtfs.gtfstime import MELBOURNE_TZ, service_day_start_utc
 from .arrival_range import arrival_range
-from .catalogue import Catalogue, Route, RouteTimetable, TimetableTrip
+from .catalogue import Catalogue, Route, RouteTimetable, TimetableTrip, route_code
 from .feed import LivePosition, StopPrediction
-from .index import BusIndex, Shape, StaticTrip
-from .matcher import LiveTripRef, trip_in
+from .index import BusIndex, Shape, StaticTrip, line_of
+from .matcher import LiveTripRef, trip_in, unwrap
 from .state import BusState, BusView
 
 ARRIVALS_PER_STOP = 3
@@ -78,6 +78,8 @@ class LiveBus:
 class LiveRoute:
     buses: list[LiveBus]
     arrivals: dict[str, list[Arrival]]
+    # Buses on this route, either direction, whose trip isn't in the timetable.
+    unlisted: int
 
 
 class RouteView:
@@ -170,7 +172,17 @@ class RouteView:
                 stop_id: [a for _, a in sorted(rows, key=lambda row: (row[0], row[1].trip_id))[:ARRIVALS_PER_STOP]]
                 for stop_id, rows in found.items()
             },
+            self._unlisted_on(route),
         )
+
+    def _unlisted_on(self, route: Route) -> int:
+        assert self.catalogue is not None
+        count = 0
+        for bus in self._state.buses.values():
+            ref = bus.position.ref
+            if self._trip(ref) is None and (line := line_of(unwrap(ref.trip_id)[0])) is not None:
+                count += self.catalogue.find(route_code(line)) is route
+        return count
 
     def _buses_on(self, timetable: RouteTimetable) -> dict[TripKey, BusView]:
         buses: dict[TripKey, BusView] = {}

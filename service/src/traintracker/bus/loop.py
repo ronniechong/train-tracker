@@ -69,15 +69,31 @@ class IndexWatcher:
         wanted = index_files(self._dir)[:2]
         if wanted == self._wanted:
             return False
-        opened = {p: self._open.get(p) or BusIndex(p) for p in wanted}
-        retired = [i for p, i in self._open.items() if p not in opened]
-        self._open, self._wanted = opened, wanted
-        ordered = [opened[p] for p in wanted] + [None, None]
-        self._on_change(ordered[0], ordered[1])
-        for index in retired:
-            index.close()
+        opened: dict[Path, BusIndex] = {}
+        try:
+            for path in wanted:
+                opened[path] = self._open.get(path) or BusIndex(path)
+            self._announce(opened, wanted)
+        except Exception:
+            # Readers may have switched part-way. Put them back before closing
+            # what they could be holding; the next check tries again.
+            self._announce(self._open, self._wanted)
+            self._close(opened, keep=self._open)
+            raise
+        retired, self._open, self._wanted = self._open, opened, wanted
+        self._close(retired, keep=opened)
         logger.info("using timetable index %s", wanted[0].name if wanted else "none")
         return True
+
+    def _announce(self, indexes: dict[Path, BusIndex], order: list[Path]) -> None:
+        current, previous = ([indexes[p] for p in order] + [None, None])[:2]
+        self._on_change(current, previous)
+
+    @staticmethod
+    def _close(indexes: dict[Path, BusIndex], keep: dict[Path, BusIndex]) -> None:
+        for path, index in indexes.items():
+            if path not in keep:
+                index.close()
 
 
 class BusPollLoop:

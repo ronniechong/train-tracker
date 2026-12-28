@@ -169,6 +169,12 @@ function Status({ route, live, liveError }: { route: BusRoute; live: BusLive | n
       {liveError && <p className={styles.warning}>Couldn’t refresh. {live ? 'These times may be out of date.' : 'Trying again shortly.'}</p>}
       {live?.predictions.stale && <p className={styles.warning}>PTV’s live predictions have stopped updating. Showing the timetable only.</p>}
       {live?.positions.stale && <p className={styles.warning}>PTV’s bus positions have stopped updating.</p>}
+      {live && live.unlisted_buses > 0 && (
+        <p className={styles.warning}>
+          {live.unlisted_buses === 1 ? '1 more bus is' : `${live.unlisted_buses} more buses are`} running on this
+          route but not listed in the timetable we have, so we can’t show where or when.
+        </p>
+      )}
       {route.last_seen_at === null && <p className={styles.warning}>No bus on this route has reported its position since tracking began.</p>}
       <p className={panel.caption}>
         The main times are PTV’s timetable{published && `, as downloaded ${published}`}. PTV can change it during the day.
