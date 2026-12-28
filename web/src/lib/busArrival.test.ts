@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { BusArrival, BusArrivalState, BusLive, BusPattern } from '../api-types'
+import type { BusArrival, BusArrivalState, BusLive } from '../api-types'
+import type { BusVariation } from './busVariations'
 import { arrivalsAt, describeArrival } from './busArrival'
 import { formatTime } from './formatTime'
 
@@ -40,7 +41,7 @@ describe('describeArrival', () => {
 
 describe('arrivalsAt', () => {
   it('keeps the two visits of a loop apart', () => {
-    const pattern = { id: 'p1', stop_ids: ['a', 'b', 'a'] } as BusPattern
+    const pattern = { patternIds: new Set(['p1']), stopIds: ['a', 'b', 'a'] } as unknown as BusVariation
     const live = {
       stops: [{ stop_id: 'a', arrivals: [
         arrival({ trip_id: 'start' }), arrival({ trip_id: 'end', stop_index: 2 }),

@@ -5,11 +5,12 @@ import { SearchBox } from '../Search/SearchBox'
 import { useNavTabs } from '../../hooks/useNavTabs'
 import type { Loaded } from '../../hooks/useBusApi'
 import type { Theme } from '../../hooks/useTheme'
-import type { BusLive, BusPattern, BusRoute, BusRouteDetail, BusStop } from '../../api-types'
+import type { BusLive, BusRoute, BusRouteDetail, BusStop } from '../../api-types'
 import { trackEvent } from '../../lib/analytics'
 import { arrivalsAt, describeArrival } from '../../lib/busArrival'
 import { placeName } from '../../lib/busNames'
 import { routeLabel, searchBusRoutes } from '../../lib/busSearch'
+import { busVariations, type BusVariation } from '../../lib/busVariations'
 import { cx } from '../../lib/cx'
 import { formatTime } from '../../lib/formatTime'
 import { haversineM } from '../../lib/geo'
@@ -19,6 +20,7 @@ import { RouteTitle, StopTitle } from './BusTitles'
 import { SidebarFooter } from './SidebarFooter'
 import sidebarStyles from './Sidebar.module.css'
 import panel from '../StationPanel/StationPanel.module.css'
+import search from '../Search/Search.module.css'
 import list from '../TrainList/TrainList.module.css'
 import styles from './BusSidebar.module.css'
 
@@ -75,14 +77,14 @@ function Directions({ route, direction, counts, onSelect }: {
   )
 }
 
-function StopPanel({ stop, live, pattern, index, onClear }: {
+function StopPanel({ stop, live, variation, index, onClear }: {
   stop: BusStop
   live: BusLive | null
-  pattern: BusPattern | undefined
+  variation: BusVariation | undefined
   index: number
   onClear: () => void
 }) {
-  const arrivals = live && pattern ? arrivalsAt(live, pattern, index) : []
+  const arrivals = live && variation ? arrivalsAt(live, variation, index) : []
   const others = stop.routes.filter((r) => r.id !== live?.route_id && r.number)
   return (
     <Section title="Stop">
@@ -103,15 +105,15 @@ function StopPanel({ stop, live, pattern, index, onClear }: {
   )
 }
 
-function StopRow({ stop, selected, live, pattern, index, onClick }: {
+function StopRow({ stop, selected, live, variation, index, onClick }: {
   stop: BusStop
   selected: boolean
   live: BusLive | null
-  pattern: BusPattern
+  variation: BusVariation
   index: number
   onClick: () => void
 }) {
-  const arrivals = live ? arrivalsAt(live, pattern, index) : []
+  const arrivals = live ? arrivalsAt(live, variation, index) : []
   const next = arrivals[0] && describeArrival(arrivals[0], live!.generated_at)
   return (
     <li>
@@ -210,14 +212,14 @@ export function BusSidebar({
   onThemeChange, onSelectRoute, onClearRoute, onSelectDirection, onSelectStop, onRecenter,
 }: BusSidebarProps) {
   const navTabs = useNavTabs()
-  const [patternId, setPatternId] = useState<string | null>(null)
+  const [variationId, setVariationId] = useState<string | null>(null)
 
-  const running = detail?.patterns.filter((p) => p.trips_today > 0) ?? []
-  const patterns = running.length > 0 ? running : (detail?.patterns ?? [])
-  const chosen = patterns.find((p) => p.id === patternId) ?? patterns[0]
-  const pattern = stop && !chosen?.stop_ids.includes(stop.stop_id)
-    ? (detail?.patterns.find((p) => p.stop_ids.includes(stop.stop_id)) ?? chosen)
+  const variations = busVariations(detail)
+  const chosen = variations.find((v) => v.id === variationId) ?? variations[0]
+  const variation = stop && !chosen?.stopIds.includes(stop.stop_id)
+    ? (variations.find((v) => v.stopIds.includes(stop.stop_id)) ?? chosen)
     : chosen
+  const tripsToday = variations.reduce((sum, v) => sum + v.tripsToday, 0)
   const stopsById = new Map(detail?.stops.map((s) => [s.stop_id, s]))
 
   return (
@@ -263,7 +265,7 @@ export function BusSidebar({
           </Section>
           {stop && (
             <StopPanel
-              stop={stop} live={live} pattern={pattern} index={pattern?.stop_ids.indexOf(stop.stop_id) ?? -1}
+              stop={stop} live={live} variation={variation} index={variation?.stopIds.indexOf(stop.stop_id) ?? -1}
               onClear={() => onSelectStop(null, 'list')}
             />
           )}
@@ -273,27 +275,30 @@ export function BusSidebar({
             {detail && detail.stops.length > 0 && (
               <ClosestStop stops={detail.stops} onFound={(id) => id !== stop?.stop_id && onSelectStop(id, 'closest')} />
             )}
-            {pattern && patterns.length > 1 && (
+            {variation && variations.length > 1 && (
               <label className={styles.variation}>
                 <span className={panel.trainMeta}>This route varies. Showing:</span>
                 <select
-                  value={pattern.id}
+                  className={cx(search.input, search.dropdown)}
+                  value={variation.id}
                   onChange={(event) => {
                     trackEvent('select-bus-variation')
-                    setPatternId(event.target.value)
+                    setVariationId(event.target.value)
                   }}
                 >
-                  {[...new Set([...patterns, pattern])].map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {towards(p.destinations)}: {p.stop_ids.length} stops, {p.trips_today} trips today
-                    </option>
-                  ))}
+                  {variations.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
                 </select>
               </label>
             )}
-            {pattern && (
+            {variation && (
+              <p className={panel.caption}>
+                {variation.stopIds.length} stops · {variation.tripsToday}
+                {variations.length > 1 && ` of ${tripsToday}`} {tripsToday === 1 ? 'trip' : 'trips'} today
+              </p>
+            )}
+            {variation && (
               <ol className={styles.stops}>
-                {pattern.stop_ids.map((id, index) => {
+                {variation.stopIds.map((id, index) => {
                   const rowStop = stopsById.get(id)
                   return rowStop && (
                     <StopRow
@@ -301,7 +306,7 @@ export function BusSidebar({
                       stop={rowStop}
                       selected={id === stop?.stop_id}
                       live={live}
-                      pattern={pattern}
+                      variation={variation}
                       index={index}
                       onClick={() => onSelectStop(id, 'list')}
                     />

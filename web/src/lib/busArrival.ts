@@ -1,4 +1,5 @@
-import type { BusArrival, BusLive, BusPattern } from '../api-types'
+import type { BusArrival, BusLive } from '../api-types'
+import type { BusVariation } from './busVariations'
 import { formatTime } from './formatTime'
 
 export interface ArrivalText {
@@ -39,7 +40,7 @@ export function describeArrival(arrival: BusArrival, now: string): ArrivalText {
 
 /** Arrivals at one row of the stop list. A loop can visit a stop twice, and
  * each visit has its own row. */
-export function arrivalsAt(live: BusLive | undefined, pattern: BusPattern, index: number): BusArrival[] {
-  const stop = live?.stops.find((s) => s.stop_id === pattern.stop_ids[index])
-  return (stop?.arrivals ?? []).filter((a) => a.pattern_id !== pattern.id || a.stop_index === index)
+export function arrivalsAt(live: BusLive | undefined, variation: BusVariation, index: number): BusArrival[] {
+  const stop = live?.stops.find((s) => s.stop_id === variation.stopIds[index])
+  return (stop?.arrivals ?? []).filter((a) => !variation.patternIds.has(a.pattern_id) || a.stop_index === index)
 }

@@ -15,6 +15,7 @@
 }
 
 .dropdown {
+  appearance: none;
   padding-right: 1.8rem;
   text-overflow: ellipsis;
   background-image:
