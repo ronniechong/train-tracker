@@ -16,6 +16,8 @@ Every route in the timetable: `id`, `number`, `name`, `directions` (each with
 - Use `id`, not `number`, in URLs. Several towns reuse a number, and a few
   routes have none (show `name`).
 - Some routes have only one direction.
+- `name` is one string from the timetable, usually `A - B via C (label)`. A few
+  destinations arrive cut short, such as `Deakin University (`.
 - `last_seen_at` is `null` when no bus on the route has ever reported a
   position since tracking began. Some routes never do.
 
@@ -25,6 +27,9 @@ Every route in the timetable: `id`, `number`, `name`, `directions` (each with
 commonest today first, with `trips_today`, `destinations`, ordered `stop_ids` and
 the map `line` as `[lon, lat]` pairs. Covers the current and previous service
 day, so fetch it again each day.
+
+Two patterns can have the same `stop_ids` and differ only in `line`. Merge them
+before offering a choice: about 3 in 10 patterns repeat another's stops.
 
 `stops`: every stop in those patterns, once.
 
