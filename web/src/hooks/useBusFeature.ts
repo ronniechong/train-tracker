@@ -1,10 +1,10 @@
 import { useFlags, useFlagsmithLoading } from '@flagsmith/flagsmith/react'
 import type { VlineRouteGate } from './useVlineFeature'
 
-/** `train-bus` gates both the Bus tab and the `/bus` route. */
+/** `bus-tracker` gates both the Bus tab and the `/bus` route. */
 export function useBusFeatureEnabled(): boolean {
-  const flags = useFlags(['train-bus'])
-  return flags['train-bus']?.enabled ?? false
+  const flags = useFlags(['bus-tracker'])
+  return flags['bus-tracker']?.enabled ?? false
 }
 
 /** Waits for the flags to load, so a direct visit isn't redirected early. */

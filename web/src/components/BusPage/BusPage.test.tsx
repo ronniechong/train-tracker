@@ -8,7 +8,7 @@ vi.mock('../MapView/BusMapView', () => ({ BusMapView: () => <main /> }))
 vi.mock('../../lib/analytics', async (original) => ({ ...(await original<object>()), trackEvent: vi.fn() }))
 const flags = { bus: true, vline: false, loading: false }
 vi.mock('@flagsmith/flagsmith/react', () => ({
-  useFlags: () => ({ 'train-bus': { enabled: flags.bus }, 'train-vline': { enabled: flags.vline } }),
+  useFlags: () => ({ 'bus-tracker': { enabled: flags.bus }, 'train-vline': { enabled: flags.vline } }),
   useFlagsmithLoading: () => ({ isLoading: flags.loading }),
 }))
 
