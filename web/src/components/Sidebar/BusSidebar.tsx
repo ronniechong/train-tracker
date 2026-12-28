@@ -77,7 +77,8 @@ function Directions({ route, direction, counts, onSelect }: {
   )
 }
 
-function StopPanel({ stop, live, variation, index, onClear }: {
+function StopPanel({ route, stop, live, variation, index, onClear }: {
+  route: BusRoute
   stop: BusStop
   live: BusLive | null
   variation: BusVariation | undefined
@@ -85,14 +86,12 @@ function StopPanel({ stop, live, variation, index, onClear }: {
   onClear: () => void
 }) {
   const arrivals = live && variation ? arrivalsAt(live, variation, index) : []
-  const others = stop.routes.filter((r) => r.id !== live?.route_id && r.number)
+  const others = stop.routes.filter((r) => r.id !== route.id && r.number)
   return (
     <Section title="Stop">
       <PanelHeader title={<StopTitle stop={stop} heading />} clearLabel="Clear stop" onClear={onClear} />
       {stop.near_station && <p className={panel.caption}>Near {stop.near_station} station</p>}
-      <h3 className={panel.subheading}>Next buses</h3>
-      {live && arrivals.length === 0 && <p className={panel.empty}>No buses in the next 90 minutes.</p>}
-      {live && <BusArrivals arrivals={arrivals} now={live.generated_at} />}
+      {live && <BusArrivals route={route} arrivals={arrivals} now={live.generated_at} />}
       {others.length > 0 && <p className={panel.caption}>Also here: {others.map((r) => r.number).join(', ')}</p>}
       {stop.url && (
         <p className={panel.caption}>
@@ -265,7 +264,7 @@ export function BusSidebar({
           </Section>
           {stop && (
             <StopPanel
-              stop={stop} live={live} variation={variation} index={variation?.stopIds.indexOf(stop.stop_id) ?? -1}
+              route={route} stop={stop} live={live} variation={variation} index={variation?.stopIds.indexOf(stop.stop_id) ?? -1}
               onClear={() => onSelectStop(null, 'list')}
             />
           )}
