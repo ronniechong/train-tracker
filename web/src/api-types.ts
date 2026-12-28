@@ -240,3 +240,97 @@ export interface InsightsResponse {
   requested_dates: string[]
   histogram_stats: InsightsHistogramStat
 }
+
+export interface BusDirection {
+  id: number
+  destinations: string[]
+}
+
+export interface BusRoute {
+  id: string
+  number: string
+  name: string
+  directions: BusDirection[]
+  last_seen_at: string | null
+}
+
+export interface BusRoutesResponse {
+  generated_at: string
+  routes: BusRoute[]
+}
+
+export interface BusStop {
+  stop_id: string
+  name: string
+  lat: number
+  lon: number
+  bay: string | null
+  url: string | null
+  near_station: string | null
+  routes: { id: string; number: string }[]
+  place_route_count: number
+}
+
+export interface BusPattern {
+  id: string
+  destinations: string[]
+  trips_today: number
+  stop_ids: string[]
+  line: [number, number][]
+}
+
+export interface BusRouteDetail {
+  generated_at: string
+  route: BusRoute
+  direction: number
+  stops: BusStop[]
+  patterns: BusPattern[]
+}
+
+export type BusArrivalState = 'live' | 'predicted' | 'scheduled' | 'not_tracked' | 'cancelled'
+
+export interface BusArrival {
+  trip_id: string
+  service_date: string
+  destination: string
+  pattern_id: string
+  stop_index: number
+  last_stop: boolean
+  state: BusArrivalState
+  /** The feed left this stop out; its time was worked out from other stops. */
+  estimated: boolean
+  scheduled_at: string
+  earliest: string | null
+  latest: string | null
+}
+
+export interface BusPosition {
+  trip_id: string
+  service_date: string
+  destination: string
+  pattern_id: string
+  lat: number
+  lon: number
+  bearing: number | null
+  heading: number | null
+  reported_at: string
+  off_route: boolean | null
+  next_stop_index: number | null
+}
+
+export interface BusFeedStatus {
+  updated_at: string | null
+  stale: boolean
+}
+
+export interface BusLive {
+  generated_at: string
+  route_id: string
+  direction: number
+  timetable_version: string
+  positions: BusFeedStatus
+  predictions: BusFeedStatus
+  range_basis: { measured_from: string; measured_to: string }
+  buses: BusPosition[]
+  stops: { stop_id: string; arrivals: BusArrival[] }[]
+}

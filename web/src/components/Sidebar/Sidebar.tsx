@@ -14,8 +14,7 @@ import { Section } from '../Section'
 import { useAttribution } from '../../hooks/useAttribution'
 import { useArchiveStatus } from '../../hooks/useArchiveStatus'
 import { useAlerts } from '../../hooks/useAlerts'
-import { useVlineFeatureEnabled } from '../../hooks/useVlineFeature'
-import { METRO_VLINE_NAV_TABS } from '../../lib/vlineNavTabs'
+import { useNavTabs } from '../../hooks/useNavTabs'
 import { cx } from '../../lib/cx'
 import { trackEvent } from '../../lib/analytics'
 import { formatArchiveDate } from '../../lib/formatDigest'
@@ -126,15 +125,14 @@ export function Sidebar({
   const [announcementsOpen, setAnnouncementsOpen] = useState(false)
   // Insights nav entry -- gated on the Flagsmith flag `train-insights`.
   const insightsFlag = useFlags(['train-insights'])
-  // V/Line nav entry -- gated on `train-vline` (off in production, on in dev).
-  const vlineEnabled = useVlineFeatureEnabled()
+  const navTabs = useNavTabs()
 
   return (
     <aside className={cx(styles.sidebar, open && styles.open)}>
       <Header
         theme={theme}
         onThemeChange={onThemeChange}
-        tabs={vlineEnabled ? METRO_VLINE_NAV_TABS : undefined}
+        tabs={navTabs}
         activeTabId="metro"
       />
       <Legend hiddenRouteIds={hiddenRouteIds} onToggle={onToggleRoute} />

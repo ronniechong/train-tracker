@@ -24,6 +24,8 @@ const VlinePage = lazy(() =>
   import('./components/VlinePage/VlinePage').then((m) => ({ default: m.VlinePage })),
 )
 
+const BusPage = lazy(() => import('./components/BusPage/BusPage').then((m) => ({ default: m.BusPage })))
+
 // GitHub Pages has no server-side rewrite for a client-side router: a direct
 // request or refresh against a deep route (e.g. /insights) hits 404.html,
 // which re-encodes the path into a `redirect` query param and sends the
@@ -61,6 +63,14 @@ createRoot(container).render(
               element={
                 <Suspense fallback={null}>
                   <VlinePage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="/bus/:routeId?/:direction?"
+              element={
+                <Suspense fallback={null}>
+                  <BusPage />
                 </Suspense>
               }
             />

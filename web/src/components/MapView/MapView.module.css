@@ -48,3 +48,14 @@
   color: var(--color-accent);
   border-color: var(--color-accent);
 }
+
+/* Bus stops are packed much closer than stations, so buses are drawn larger
+   to stand out from them and to show which way they are heading. */
+.busMap :global(.train-dot),
+.busMap :global(.train-arrow) {
+  scale: 1.5;
+}
+
+.busMap :global(.train-marker) {
+  z-index: 1;
+}

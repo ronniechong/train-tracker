@@ -32,6 +32,11 @@ export function trackStationSelect(stationName: string, source: 'search' | 'map'
   trackEvent(`select-station/${stationSlug(stationName)}`, `via ${source}`)
 }
 
+/** One path per route. Stops are left out: there are over 20,000. */
+export function trackBusRouteSelect(routeId: string): void {
+  trackEvent(`select-bus-route/${stationSlug(routeId)}`, 'via search')
+}
+
 /** V/Line-only, own path prefix -- some station names (e.g. Southern
  * Cross, Footscray) exist in both networks, so reusing trackStationSelect's
  * shared path would merge two distinct stations' counts. */

@@ -17,7 +17,7 @@ describe('Header', () => {
   it('renders favicon', () => {
     render(<Header theme="light" onThemeChange={() => {}} />)
     const img = document.querySelector('img')
-    expect(img).toHaveAttribute('src', './favicon.svg')
+    expect(img).toHaveAttribute('src', '/favicon.svg')
   })
 
   it('shows sun icon in light mode', () => {

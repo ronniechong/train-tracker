@@ -4,19 +4,14 @@ import { StatusPanel } from '../StatusPanel'
 import { TrainList } from '../TrainList'
 import { VlineStationPanel } from '../StationPanel/VlineStationPanel'
 import { Section } from '../Section'
-import { useAttribution } from '../../hooks/useAttribution'
+import { useNavTabs } from '../../hooks/useNavTabs'
 import { cx } from '../../lib/cx'
 import { trackEvent } from '../../lib/analytics'
-import { METRO_VLINE_NAV_TABS } from '../../lib/vlineNavTabs'
 import type { LiveState } from '../../hooks/useLiveFeed'
 import type { StationScheduleState } from '../../hooks/useStationSchedule'
 import type { Theme } from '../../hooks/useTheme'
+import { SidebarFooter } from './SidebarFooter'
 import styles from './Sidebar.module.css'
-
-// PTV's own official site -- same disclaimer Metro's Sidebar shows, V/Line
-// is just as much a portfolio/learning build as Metro is.
-const PTV_URL = 'https://transport.vic.gov.au/'
-const GITHUB_URL = 'https://github.com/ronniechong/train-tracker'
 
 interface VlineSidebarProps {
   liveState: LiveState
@@ -61,11 +56,11 @@ export function VlineSidebar({
   open,
   schedule,
 }: VlineSidebarProps) {
-  const attribution = useAttribution()
+  const navTabs = useNavTabs()
 
   return (
     <aside className={cx(styles.sidebar, open && styles.open)}>
-      <Header theme={theme} onThemeChange={onThemeChange} tabs={METRO_VLINE_NAV_TABS} activeTabId="vline" />
+      <Header theme={theme} onThemeChange={onThemeChange} tabs={navTabs} activeTabId="vline" />
       <VlineLegend hiddenRouteIds={hiddenRouteIds} onToggle={onToggleRoute} />
       <Section>
         <button
@@ -94,35 +89,7 @@ export function VlineSidebar({
         schedule={schedule}
       />
       <StatusPanel liveState={liveState} hideGhosts={hideGhosts} onToggleHideGhosts={onToggleHideGhosts} grow />
-      <Section as="footer" className={styles.footer}>
-        {attribution && (
-          <p className={styles.attribution}>
-            Data: {attribution.source}, licensed{' '}
-            <a
-              href={attribution.license_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-goatcounter-click="click-license-link"
-            >
-              {attribution.license}
-            </a>
-            . {attribution.note}
-          </p>
-        )}
-        <p className={styles.disclaimer}>
-          Experimental project, not an official transport information source. For live departures
-          and disruptions, use the{' '}
-          <a href={PTV_URL} target="_blank" rel="noopener noreferrer" data-goatcounter-click="click-ptv-link">
-            official PTV website
-          </a>
-          .
-        </p>
-        <p className={styles.githubLine}>
-          <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" data-goatcounter-click="click-github-link">
-            View source on GitHub
-          </a>
-        </p>
-      </Section>
+      <SidebarFooter />
     </aside>
   )
 }

@@ -1,0 +1,139 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
+import { BusMapView } from '../MapView/BusMapView'
+import { BusSidebar } from '../Sidebar/BusSidebar'
+import { useBusLive, useBusRouteDetails, useBusRoutes } from '../../hooks/useBusApi'
+import { useBusRouteGate } from '../../hooks/useBusFeature'
+import { useTheme } from '../../hooks/useTheme'
+import { trackBusRouteSelect, trackEvent } from '../../lib/analytics'
+import { forgetBus, rememberBus, rememberedBus } from '../../lib/busMemory'
+import { busMapData, busMarkers } from '../../map/busGeometry'
+import { BUS_AREA } from '../../map/busMapConfig'
+import type { BusRoute } from '../../api-types'
+import appStyles from '../../App.module.css'
+import { cx } from '../../lib/cx'
+import styles from './BusPage.module.css'
+
+function busPath(routeId: string, direction: number, stopId: string | null): string {
+  const path = `/bus/${encodeURIComponent(routeId)}/${direction}`
+  return stopId ? `${path}?stop=${encodeURIComponent(stopId)}` : path
+}
+
+/** The URL holds the route, direction and stop, so any view can be bookmarked. */
+export function BusPage() {
+  const gate = useBusRouteGate()
+  const enabled = gate === 'enabled'
+  const navigate = useNavigate()
+  const { routeId, direction: directionParam } = useParams()
+  const [searchParams] = useSearchParams()
+  const [theme, setTheme] = useTheme()
+  const [mapShown, setMapShown] = useState(false)
+  const [recenterRequest, setRecenterRequest] = useState<number | null>(null)
+  const [selectedBusId, setSelectedBusId] = useState<string | null>(null)
+
+  const routes = useBusRoutes(enabled)
+  const route = routes.data?.find((r) => r.id === routeId) ?? null
+  const direction = route?.directions.find((d) => String(d.id) === directionParam)?.id ?? route?.directions[0]?.id ?? 0
+  const stopId = searchParams.get('stop')
+
+  const details = useBusRouteDetails(route)
+  const live = useBusLive(route)
+  const detail = details.data?.get(direction) ?? null
+  const stop = detail?.stops.find((s) => s.stop_id === stopId) ?? null
+
+  const mapData = useMemo(() => busMapData(details.data, direction, BUS_AREA), [details.data, direction])
+  const markers = useMemo(
+    () => busMarkers(route, live.data, details.data),
+    [route, live.data, details.data],
+  )
+
+  useEffect(() => {
+    if (!enabled || routeId) return
+    const saved = rememberedBus()
+    if (saved) navigate(busPath(saved.routeId, saved.direction, saved.stopId), { replace: true })
+  }, [enabled, routeId, navigate])
+
+  useEffect(() => {
+    if (route) rememberBus({ routeId: route.id, direction, stopId })
+  }, [route, direction, stopId])
+
+  if (gate === 'loading') return null
+  if (gate === 'disabled') return <Navigate to="/" replace />
+
+  function selectRoute(next: BusRoute): void {
+    trackBusRouteSelect(next.id)
+    setSelectedBusId(null)
+    navigate(busPath(next.id, next.directions[0].id, null))
+  }
+
+  function clearRoute(): void {
+    trackEvent('click-bus-clear-route')
+    forgetBus()
+    setSelectedBusId(null)
+    navigate('/bus')
+  }
+
+  function selectDirection(next: number): void {
+    if (!route || next === direction) return
+    trackEvent('select-bus-direction')
+    navigate(busPath(route.id, next, null))
+  }
+
+  function selectStop(next: string | null, source: 'list' | 'map' | 'closest'): void {
+    if (!route) return
+    const chosen = next === stopId ? null : next
+    if (chosen === null && stopId === null) return
+    if (chosen) trackEvent('select-bus-stop', `via ${source}`)
+    navigate(busPath(route.id, direction, chosen), { replace: true })
+  }
+
+  return (
+    <div className={cx(appStyles.shell, !mapShown && styles.listShown)}>
+      <button
+        type="button"
+        className={styles.viewToggle}
+        onClick={() => {
+          trackEvent(mapShown ? 'click-bus-show-stops' : 'click-bus-show-map')
+          setMapShown(!mapShown)
+        }}
+      >
+        {mapShown ? 'Show stops' : 'Show map'}
+      </button>
+      <BusSidebar
+        routes={routes}
+        routeId={routeId ?? null}
+        route={route}
+        direction={direction}
+        detail={detail}
+        detailError={details.error}
+        live={live.data?.get(direction) ?? null}
+        liveError={live.error}
+        busCounts={new Map([...(live.data ?? [])].map(([id, body]) => [id, body.buses.length]))}
+        stop={stop}
+        open={!mapShown}
+        theme={theme}
+        onThemeChange={setTheme}
+        onSelectRoute={selectRoute}
+        onClearRoute={clearRoute}
+        onSelectDirection={selectDirection}
+        onSelectStop={selectStop}
+        onRecenter={() => setRecenterRequest((n) => (n ?? 0) + 1)}
+      />
+      <BusMapView
+        className={styles.map}
+        mapData={mapData}
+        markers={markers}
+        routeId={route?.id ?? null}
+        stop={stop}
+        selectedBusId={selectedBusId}
+        onBusClick={(id) => setSelectedBusId((prev) => (prev === id ? null : id))}
+        onStopClick={(id) => {
+          if (id === null) setSelectedBusId(null)
+          else selectStop(id, 'map')
+        }}
+        theme={theme}
+        recenterRequest={recenterRequest}
+      />
+    </div>
+  )
+}

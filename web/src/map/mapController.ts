@@ -56,6 +56,13 @@ function dashKeyFor(dashArray: number[] | undefined): string {
   return dashArray ? dashArray.join('-') : SOLID_DASH_KEY
 }
 
+/** Wide enough on every side that a long, thin route still fits any screen:
+ * MapLibre won't zoom out past the limit. */
+export function surroundings({ west, east, south, north }: Bounds): Bounds {
+  const pad = 0.15 + 1.5 * Math.max(east - west, north - south)
+  return { west: west - pad, east: east + pad, south: south - pad, north: north + pad }
+}
+
 function boundsToLngLatBounds(bounds: Bounds): maplibregl.LngLatBoundsLike {
   return [
     [bounds.west, bounds.south],
@@ -78,6 +85,12 @@ export interface MapController {
   applyHiddenRoutes(map: maplibregl.Map, hiddenRouteIds: ReadonlySet<string>): void
   registerStationInteractions(map: maplibregl.Map, onStationClick: (stationId: string | null) => void): void
   flyToStation(map: maplibregl.Map, station: { lat: number; lon: number }): void
+  /** Replaces the lines and stops drawn, for a map that shows one chosen
+   * route at a time. The pan limit stays as configured. */
+  setGeometry(map: maplibregl.Map, geometry: Geometry, routesByStationId: ReadonlyMap<string, Set<string>>): void
+  /** Frames the lines currently drawn and limits panning to around them, or
+   * goes back to the default view and limit if there are none. */
+  fitGeometry(map: maplibregl.Map): void
 }
 
 /** Builds a map controller bound to one geometry set + view config --
@@ -95,11 +108,12 @@ export function createMapController(config: MapDataConfig): MapController {
   // Metro). applyHiddenRoutes needs to filter every one of them, and a
   // basemap swap needs to know what to re-add.
   let routeLineLayerIds: string[] = []
+  let { geometry, routesByStationId } = config
 
   function routesToGeoJSON(): GeoJSON.FeatureCollection<GeoJSON.LineString> {
     return {
       type: 'FeatureCollection',
-      features: config.geometry.routes
+      features: geometry.routes
         .filter((route) => route.shape.length >= 2)
         .map((route) => ({
           type: 'Feature',
@@ -117,9 +131,9 @@ export function createMapController(config: MapDataConfig): MapController {
   function stationsToGeoJSON(hidden: ReadonlySet<string>): GeoJSON.FeatureCollection<GeoJSON.Point> {
     return {
       type: 'FeatureCollection',
-      features: config.geometry.stations
+      features: geometry.stations
         .filter((station) => {
-          const servingRoutes = config.routesByStationId.get(station.id)
+          const servingRoutes = routesByStationId.get(station.id)
           // No known serving routes -- shouldn't happen given the build
           // script only includes referenced stations, but keep visible
           // rather than guess if it ever does.
@@ -191,7 +205,7 @@ export function createMapController(config: MapDataConfig): MapController {
     // lineDashArrayByRouteId is never set), so this reduces to the single
     // plain layer this used to be unconditionally.
     const dashPatterns = new Map<string, number[] | undefined>()
-    for (const route of config.geometry.routes) {
+    for (const route of geometry.routes) {
       const dashArray = config.lineDashArrayByRouteId?.get(route.id)
       dashPatterns.set(dashKeyFor(dashArray), dashArray)
     }
@@ -303,6 +317,27 @@ export function createMapController(config: MapDataConfig): MapController {
     map.flyTo({ center: [station.lon, station.lat], zoom: STATION_FLY_ZOOM })
   }
 
+  function setGeometry(
+    map: maplibregl.Map, next: Geometry, nextRoutesByStationId: ReadonlyMap<string, Set<string>>,
+  ): void {
+    geometry = next
+    routesByStationId = nextRoutesByStationId
+    // Missing while a basemap swap is in progress; it re-adds them from `geometry`.
+    const routes = map.getSource(routesSourceId) as maplibregl.GeoJSONSource | undefined
+    const stations = map.getSource(stationsSourceId) as maplibregl.GeoJSONSource | undefined
+    routes?.setData(routesToGeoJSON())
+    stations?.setData(stationsToGeoJSON(new Set()))
+  }
+
+  function fitGeometry(map: maplibregl.Map): void {
+    if (geometry.routes.length === 0) {
+      map.setMaxBounds(boundsToLngLatBounds(config.geometry.bounds))
+      return flyToDefaultView(map)
+    }
+    map.setMaxBounds(boundsToLngLatBounds(surroundings(geometry.bounds)))
+    map.fitBounds(boundsToLngLatBounds(geometry.bounds), { padding: 48, maxZoom: 15 })
+  }
+
   return {
     initMap,
     setMapStyle,
@@ -312,5 +347,7 @@ export function createMapController(config: MapDataConfig): MapController {
     applyHiddenRoutes,
     registerStationInteractions,
     flyToStation,
+    setGeometry,
+    fitGeometry,
   }
 }
