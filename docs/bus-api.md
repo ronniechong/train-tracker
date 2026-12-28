@@ -66,6 +66,11 @@ covers the middle 80% of errors measured over the dates in `range_basis`. It is
 ahead, where predictions were no better than the timetable. `scheduled_at` is
 always given.
 
+A `live` or `predicted` arrival can have no range and a `scheduled_at` that has
+already passed. The feed then expects the bus much later, but delays that long
+are usually wrong when checked against where buses went, so no figure is given.
+Show it as "time uncertain", not as due or as a number of minutes late.
+
 `estimated: true` means the feed left that stop out, and its time was worked
 out from how late the bus is at the stops the feed does list.
 
