@@ -131,7 +131,7 @@ export function BusPage() {
         onBusClick={(id) => setSelectedBusId((prev) => (prev === id ? null : id))}
         onStopClick={(id) => {
           if (id === null) setSelectedBusId(null)
-          else selectStop(id, 'map')
+          selectStop(id, 'map')
         }}
         theme={theme}
         recenterRequest={recenterRequest}
