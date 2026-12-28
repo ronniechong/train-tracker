@@ -3,6 +3,7 @@ import './stationPopup.css'
 import './popupTip.css'
 import type { Route, Station } from '../geometry'
 import { formatTime } from '../lib/formatTime'
+import { isReplacementBus } from '../lib/replacementBus'
 import type { ScheduledTrain, StationScheduleResponse } from '../api-types'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -104,6 +105,11 @@ function buildStationPopupContent(
         added.className = 'station-popup-schedule-added-label'
         added.textContent = 'Extra'
         row.append(added)
+      } else if (isReplacementBus(dep.route_id)) {
+        const replacement = document.createElement('span')
+        replacement.className = 'station-popup-schedule-replacement-label'
+        replacement.textContent = 'Replacement bus'
+        row.append(replacement)
       }
       content.append(row)
     }

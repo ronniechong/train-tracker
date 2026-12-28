@@ -77,6 +77,12 @@
   color: var(--color-danger);
 }
 
+.station-popup-schedule-replacement-label {
+  flex-shrink: 0;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-warning);
+}
+
 .station-popup-schedule-added-label {
   flex-shrink: 0;
   font-weight: var(--font-weight-semibold);

@@ -164,6 +164,14 @@
   align-self: center;
 }
 
+.replacementBadge {
+  text-align: right;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-warning);
+  align-self: center;
+}
+
 .addedBadge {
   text-align: right;
   font-size: var(--font-size-xs);

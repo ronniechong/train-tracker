@@ -1,6 +1,7 @@
 import { routesById, stationsById } from '../../geometry'
 import { lineNameForTrain, markerColor, STATUS_LABEL } from '../../map/trainMarkers'
 import { relativeTime } from '../../lib/relativeTime'
+import { isReplacementBus } from '../../lib/replacementBus'
 import { formatTime } from '../../lib/formatTime'
 import { Section, Placeholder } from '../Section'
 import { trackEvent } from '../../lib/analytics'
@@ -34,7 +35,8 @@ export function StationPanel({ stationId, trains, hideGhosts, onClear, schedule 
   const station = stationId ? stationsById.get(stationId) : undefined
   const nearby = station ? nearbyTrains(station.id, trains, hideGhosts, stationsById) : []
   const departures = schedule.data?.departures ?? []
-  const linesNoServiceToday = schedule.data?.lines_no_service_today ?? []
+  // No replacement buses today is the normal case, not a line without service.
+  const linesNoServiceToday = (schedule.data?.lines_no_service_today ?? []).filter((l) => !isReplacementBus(l.route_id))
   const wheelchairBoarding = schedule.data?.wheelchair_boarding ?? null
 
   return (
@@ -92,7 +94,7 @@ export function StationPanel({ stationId, trains, hideGhosts, onClear, schedule 
                       <li key={`${dep.trip_id}-${dep.scheduled_time}`} className={styles.scheduleRow}>
                         <span className={styles.scheduleHeadsign}>
                           {dep.headsign}
-                          {dep.platform_code && (
+                          {dep.platform_code && !isReplacementBus(dep.route_id) && (
                             <span className={styles.platformCode}> · Plat {dep.platform_code}</span>
                           )}
                         </span>

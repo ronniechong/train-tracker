@@ -1,6 +1,7 @@
 import { haversineM } from '../../lib/geo'
 import type { Station } from '../../geometry'
 import type { ScheduledTrain, Train } from '../../api-types'
+import { isReplacementBus } from '../../lib/replacementBus'
 import styles from './StationPanel.module.css'
 
 // Shared by StationPanel.tsx (Metro) and VlineStationPanel.tsx (V/Line) --
@@ -59,6 +60,7 @@ export function firstHeadwayInGroup(departures: ScheduledTrain[]): HeadwayCaptio
 export function scheduleBadge(dep: ScheduledTrain): ScheduleBadge {
   if (dep.is_cancelled) return { label: 'Cancelled', className: styles.cancelledBadge }
   if (dep.is_added) return { label: 'Extra service', className: styles.addedBadge }
+  if (isReplacementBus(dep.route_id)) return { label: 'Replacement bus', className: styles.replacementBadge }
   if (!dep.is_live) return { label: 'Scheduled', className: styles.scheduledBadge }
   if (dep.delay_seconds === null || Math.abs(dep.delay_seconds) <= ON_TIME_BAND_S) {
     return { label: 'On time', className: styles.onTimeBadge }

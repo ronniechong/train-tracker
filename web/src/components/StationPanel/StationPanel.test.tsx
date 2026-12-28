@@ -372,4 +372,25 @@ describe('StationPanel', () => {
     )
     expect(screen.getByText('Gap — last seen 20 min ago (usually ~8 min)')).toBeInTheDocument()
   })
+
+  it('labels replacement buses, and only reports real lines as having no service', () => {
+    const line = (route_id: string, long_name: string) => ({ route_id, short_name: '', long_name })
+    const schedule = {
+      data: {
+        station_id: 's1', generated_at: new Date().toISOString(), wheelchair_boarding: null,
+        departures: [{
+          trip_id: 't1', route_id: 'aus:vic:vic-02-GWY-R:', direction_id: 1, headsign: 'Parliament',
+          scheduled_time: new Date().toISOString(), predicted_time: null, delay_seconds: null,
+          is_live: false, is_cancelled: false, is_added: false, platform_code: 'Replacement bus',
+          average_headway_seconds: null, headway_sample_size: 0, seconds_since_last_arrival: null, gap_detected: false,
+        }],
+        lines_no_service_today: [line('aus:vic:vic-02-LIL-R:', 'Lilydale Line'), line('aus:vic:vic-02-RCE:', 'Racecourse Line')],
+      },
+      loading: false, error: false,
+    }
+    render(<StationPanel stationId="s1" trains={new Map()} hideGhosts={false} schedule={schedule} onClear={() => {}} />)
+    expect(screen.getByText('Replacement bus')).toBeInTheDocument()
+    expect(screen.queryByText(/Plat/)).not.toBeInTheDocument()
+    expect(screen.getByText('No service today on Racecourse Line.')).toBeInTheDocument()
+  })
 })
