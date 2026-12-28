@@ -53,7 +53,7 @@
    to stand out from them and to show which way they are heading. */
 .busMap :global(.train-dot),
 .busMap :global(.train-arrow) {
-  scale: 1.5;
+  scale: 1.25;
 }
 
 .busMap :global(.train-marker) {
