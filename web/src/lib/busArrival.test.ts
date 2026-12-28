@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { BusArrival, BusArrivalState, BusLive } from '../api-types'
 import type { BusVariation } from './busVariations'
-import { arrivalsAt, describeArrival } from './busArrival'
+import { arrivalsAt, describeArrival, serviceChanges } from './busArrival'
 import { formatTime } from './formatTime'
 
 const NOW = '2026-01-05T01:00:00Z'
@@ -14,7 +14,7 @@ function arrival(over: Partial<BusArrival> = {}): BusArrival {
 }
 
 describe('describeArrival', () => {
-  it.each<BusArrivalState>(['live', 'predicted', 'scheduled', 'not_tracked', 'cancelled'])(
+  it.each<BusArrivalState>(['live', 'predicted', 'scheduled', 'not_tracked', 'cancelled', 'skipped'])(
     'shows the timetable time as the main time when %s', (state) => {
       const text = describeArrival(
         arrival({ state, earliest: '2026-01-05T01:20:00Z', latest: '2026-01-05T01:26:00Z' }), NOW,
@@ -37,6 +37,14 @@ describe('describeArrival', () => {
   it('does not call an untracked bus cancelled', () => {
     expect(describeArrival(arrival({ state: 'not_tracked' }), NOW)).toMatchObject({ badge: 'No live data', note: 'May still be running' })
   })
+})
+
+it('serviceChanges counts a cancelled trip once and names skipped stops', () => {
+  const live = { stops: [
+    { stop_id: 'a', arrivals: [arrival({ state: 'cancelled' }), arrival({ trip_id: 't2', state: 'skipped' })] },
+    { stop_id: 'b', arrivals: [arrival({ state: 'cancelled' }), arrival({ trip_id: 't2' })] },
+  ] } as BusLive
+  expect(serviceChanges(live)).toEqual({ cancelledTrips: 1, skippedStopIds: ['a'] })
 })
 
 describe('arrivalsAt', () => {

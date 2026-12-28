@@ -287,7 +287,7 @@ export interface BusRouteDetail {
   patterns: BusPattern[]
 }
 
-export type BusArrivalState = 'live' | 'predicted' | 'scheduled' | 'not_tracked' | 'cancelled'
+export type BusArrivalState = 'live' | 'predicted' | 'scheduled' | 'not_tracked' | 'cancelled' | 'skipped'
 
 export interface BusArrival {
   trip_id: string

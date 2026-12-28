@@ -56,8 +56,8 @@ Refreshes about every 30 seconds.
 - `unlisted_buses`: how many more buses are reporting a position on this route,
   in either direction, on a trip we can't find in the timetable. Mostly extra
   services that were never published. They are not in `buses` or `stops`.
-- `stops`: up to 3 arrivals per stop within 90 minutes. A stop with none is
-  left out. `last_stop` marks a trip that ends there.
+- `stops`: the next 3 arrivals per stop within 90 minutes, plus any `cancelled` or
+  `skipped` ones before the third. A stop with none is left out. `last_stop` marks a trip that ends there.
 - `positions`, `predictions`: when each feed last updated, and whether it is
   `stale` (over 5 minutes). The positions feed is usually empty overnight.
 
@@ -68,11 +68,12 @@ Refreshes about every 30 seconds.
 | `scheduled` | Timetable only |
 | `not_tracked` | Should have started, but there is no data. It may still be running |
 | `cancelled` | The feed says the trip is cancelled |
+| `skipped` | The feed says the bus runs but won't stop here |
 
 Predictions come from the upstream feed. They are often off by a few minutes,
 so they are given as `earliest` to `latest` rather than one time. The range
 covers the middle 80% of errors measured over the dates in `range_basis`. It is
-`null` for `scheduled`, `not_tracked` and `cancelled`, and more than 20 minutes
+`null` for `scheduled`, `not_tracked`, `cancelled` and `skipped`, and more than 20 minutes
 ahead, where predictions were no better than the timetable. `scheduled_at` is
 always given.
 
@@ -83,6 +84,9 @@ Show it as "time uncertain", not as due or as a number of minutes late.
 
 `estimated: true` means the feed left that stop out, and its time was worked
 out from how late the bus is at the stops the feed does list.
+
+The feed sometimes marks a trip's last stop as skipped. That is ignored: in a check
+of 39 such trips, 38 buses went there anyway.
 
 ## Errors
 

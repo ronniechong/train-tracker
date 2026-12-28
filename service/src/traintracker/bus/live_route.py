@@ -42,6 +42,10 @@ class ArrivalState(str, Enum):
     SCHEDULED = "scheduled"
     NOT_TRACKED = "not_tracked"
     CANCELLED = "cancelled"
+    SKIPPED = "skipped"
+
+
+NOT_STOPPING = frozenset({ArrivalState.CANCELLED, ArrivalState.SKIPPED})
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,7 +173,7 @@ class RouteView:
                 if (trip := timetable.by_id.get(trip_id)) is not None
             ],
             {
-                stop_id: [a for _, a in sorted(rows, key=lambda row: (row[0], row[1].trip_id))[:ARRIVALS_PER_STOP]]
+                stop_id: _next_few([a for _, a in sorted(rows, key=lambda row: (row[0], row[1].trip_id))])
                 for stop_id, rows in found.items()
             },
             self._unlisted_on(route),
@@ -195,6 +199,17 @@ class RouteView:
             if held is None or bus.position.reported_at > held.position.reported_at:
                 buses[key] = bus
         return buses
+
+
+def _next_few(arrivals: list[Arrival]) -> list[Arrival]:
+    """Buses that won't stop are listed, but don't use up a place."""
+    kept, stopping = [], 0
+    for arrival in arrivals:
+        kept.append(arrival)
+        stopping += arrival.state not in NOT_STOPPING
+        if stopping == ARRIVALS_PER_STOP:
+            break
+    return kept
 
 
 def _arrivals(
@@ -223,8 +238,12 @@ def _arrivals(
             continue
         scheduled = day_start + trip.arr_s[i]
         prediction = by_seq.get(seq)
-        if prediction is not None and prediction.skipped or first_listed is not None and seq < first_listed:
+        if first_listed is not None and seq < first_listed:
             continue
+        # Buses marked as skipping their last stop go there all the same.
+        skipped = prediction is not None and prediction.skipped and i != last
+        if prediction is not None and prediction.skipped:
+            prediction = None
         at = (prediction.arrival or prediction.departure) if prediction is not None else None
         estimated = at is None and delays[i] is not None
         if estimated:
@@ -236,6 +255,8 @@ def _arrivals(
         window = None
         if cancelled:
             state = ArrivalState.CANCELLED
+        elif skipped:
+            state = ArrivalState.SKIPPED
         elif at is not None:
             state = ArrivalState.LIVE if bus is not None else ArrivalState.PREDICTED
             window = arrival_range(at, now)
@@ -247,7 +268,7 @@ def _arrivals(
                 expected,
                 Arrival(
                     trip.trip_id, stamp, trip.headsign, trip.pattern.id, i, i == last, state,
-                    estimated and not cancelled, int(scheduled), earliest, latest,
+                    estimated and state not in NOT_STOPPING, int(scheduled), earliest, latest,
                 ),
             )
         )
@@ -263,7 +284,7 @@ def delays_by_stop(trip: TimetableTrip, by_seq: dict[int, StopPrediction], day_s
     known: int | None = None
     for i, seq in enumerate(trip.seqs):
         p = by_seq.get(seq)
-        if p is None or p.arrival is None and p.departure is None:
+        if p is None or p.skipped or p.arrival is None and p.departure is None:
             continue
         arriving = p.arrival - trip.arr_s[i] if p.arrival is not None else p.departure - trip.dep_s[i]
         leaving = p.departure - trip.dep_s[i] if p.departure is not None else arriving

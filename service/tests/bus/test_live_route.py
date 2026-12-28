@@ -1,5 +1,6 @@
 import math
 from array import array
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -14,7 +15,7 @@ from traintracker.bus.feed import (
     parse_vehicle_positions,
 )
 from traintracker.bus.index import Shape
-from traintracker.bus.live_route import ArrivalState, RouteView, heading_at
+from traintracker.bus.live_route import ArrivalState, RouteView, _next_few, heading_at
 from traintracker.bus.matcher import LiveTripRef, TripMatcher
 from traintracker.bus.state import BusState
 from traintracker.gtfs.gtfstime import service_day_start_utc
@@ -142,13 +143,31 @@ def test_positions_and_predictions_join_when_ids_are_spelled_differently(world):
 def test_cancelled_trips_and_skipped_stops(world):
     now = world.at_stop(0, late_s=-300)
     world.predict(now, skip={4})
-    assert 4 not in world.arrivals(now) and 5 in world.arrivals(now)
+    arrivals = world.arrivals(now)
+    assert arrivals[4].state is ArrivalState.SKIPPED and arrivals[4].earliest is None
+    assert not arrivals[4].estimated and arrivals[5].state is ArrivalState.PREDICTED
     later = now + timedelta(seconds=30)
     feed = TripFeed(int(later.timestamp()), {}, frozenset({world.ref}))
     world.state.apply_trip_updates(feed, later)
     cancelled = world.arrivals(later)
     assert cancelled and {a.state for a in cancelled.values()} == {ArrivalState.CANCELLED}
     assert all(a.earliest is None for a in cancelled.values())
+
+
+def test_a_skipped_last_stop_is_still_expected(world):
+    last = len(world.trip.seqs) - 1
+    now = world.at_stop(last, late_s=-600)
+    world.predict(now, only={**{i: 120 for i in range(last)}, last: 0}, skip={last})
+    end = world.arrivals(now)[last]
+    assert end.state is ArrivalState.PREDICTED and end.estimated and end.last_stop
+    expected = world.at_stop(last, 120).timestamp()
+    assert (end.earliest, end.latest) == arrival_range(expected, now.timestamp())
+
+
+def test_buses_that_do_not_stop_never_hide_ones_that_do(world):
+    row = world.arrivals(world.at_stop(0, late_s=-300))[4]
+    skipped, cancelled = (replace(row, state=s) for s in (ArrivalState.SKIPPED, ArrivalState.CANCELLED))
+    assert _next_few([skipped, row, cancelled, row, row, row]) == [skipped, row, cancelled, row, row]
 
 
 def test_stops_the_feed_leaves_out_use_the_delay_around_them(world):

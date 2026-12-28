@@ -21,6 +21,12 @@ function show(arrivals: BusArrival[]) {
   render(<BusStopPopup stop={STOP} route={ROUTE} live={live} />)
 }
 
+it('says when a bus skips the stop', () => {
+  show([{ ...arrival('a', 'Mall'), state: 'skipped' }, arrival('b', 'Mall')])
+  expect(screen.getByText('Not stopping')).toBeInTheDocument()
+  expect(screen.getByText('PTV says this bus skips this stop')).toBeInTheDocument()
+})
+
 it('names a shared destination once, and lists the other routes', () => {
   show([arrival('a', 'Mall'), arrival('b', 'Mall')])
   expect(screen.getByRole('heading')).toHaveTextContent('7 to Mall')

@@ -23,6 +23,8 @@ export function describeArrival(arrival: BusArrival, now: string): ArrivalText {
   switch (arrival.state) {
     case 'cancelled':
       return { time, badge: 'Cancelled', estimate: null, note: null }
+    case 'skipped':
+      return { time, badge: 'Not stopping', estimate: null, note: 'PTV says this bus skips this stop' }
     case 'not_tracked':
       return { time, badge: 'No live data', estimate: null, note: 'May still be running' }
     case 'scheduled':
@@ -36,6 +38,21 @@ export function describeArrival(arrival: BusArrival, now: string): ArrivalText {
   // Long delays in the feed are mostly wrong, so no figure is given.
   const passed = Date.parse(arrival.scheduled_at) < Date.parse(now)
   return { time, badge, estimate: null, note: passed ? 'Time uncertain' : 'Estimate when closer' }
+}
+
+export function isStopping(arrival: BusArrival): boolean {
+  return arrival.state !== 'cancelled' && arrival.state !== 'skipped'
+}
+
+/** Cancelled trips and skipped stops on the direction shown. */
+export function serviceChanges(live: BusLive): { cancelledTrips: number; skippedStopIds: string[] } {
+  const cancelled = new Set<string>()
+  const skippedStopIds: string[] = []
+  for (const { stop_id, arrivals } of live.stops) {
+    for (const a of arrivals) if (a.state === 'cancelled') cancelled.add(`${a.service_date}:${a.trip_id}`)
+    if (arrivals.some((a) => a.state === 'skipped')) skippedStopIds.push(stop_id)
+  }
+  return { cancelledTrips: cancelled.size, skippedStopIds }
 }
 
 /** Arrivals at one row of the stop list. A loop can visit a stop twice, and

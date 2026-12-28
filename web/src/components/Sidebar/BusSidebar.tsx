@@ -7,7 +7,7 @@ import type { Loaded } from '../../hooks/useBusApi'
 import type { Theme } from '../../hooks/useTheme'
 import type { BusLive, BusRoute, BusRouteDetail, BusStop } from '../../api-types'
 import { trackEvent } from '../../lib/analytics'
-import { arrivalsAt, describeArrival } from '../../lib/busArrival'
+import { arrivalsAt, describeArrival, isStopping, serviceChanges } from '../../lib/busArrival'
 import { placeName } from '../../lib/busNames'
 import { routeLabel, searchBusRoutes } from '../../lib/busSearch'
 import { busVariations, type BusVariation } from '../../lib/busVariations'
@@ -77,6 +77,19 @@ function Directions({ route, direction, counts, onSelect }: {
   )
 }
 
+function ServiceChanges({ live, stopsById }: { live: BusLive; stopsById: Map<string, BusStop> }) {
+  const { cancelledTrips, skippedStopIds } = serviceChanges(live)
+  const names = skippedStopIds.map((id) => stopsById.get(id)?.name).filter(Boolean)
+  return (
+    <>
+      {cancelledTrips > 0 && (
+        <p className={styles.warning}>PTV says {cancelledTrips} {cancelledTrips === 1 ? 'trip is' : 'trips are'} cancelled in this direction.</p>
+      )}
+      {names.length > 0 && <p className={styles.warning}>PTV says some buses won’t stop at: {names.join('; ')}.</p>}
+    </>
+  )
+}
+
 function StopPanel({ route, stop, live, variation, index, onClear }: {
   route: BusRoute
   stop: BusStop
@@ -113,7 +126,8 @@ function StopRow({ stop, selected, live, variation, index, onClick }: {
   onClick: () => void
 }) {
   const arrivals = live ? arrivalsAt(live, variation, index) : []
-  const next = arrivals[0] && describeArrival(arrivals[0], live!.generated_at)
+  const upcoming = arrivals.find(isStopping)
+  const next = upcoming && describeArrival(upcoming, live!.generated_at)
   return (
     <li>
       <button type="button" className={cx(list.row, selected && list.highlighted)} aria-pressed={selected} onClick={onClick}>
@@ -124,7 +138,7 @@ function StopRow({ stop, selected, live, variation, index, onClick }: {
             {arrivals.map((a) => (
               <span key={`${a.service_date}:${a.trip_id}:${a.stop_index}`}>
                 {formatTime(a.scheduled_at)}
-                {a.state === 'cancelled' && <span className={panel.cancelledBadge}> Cancelled</span>}
+                {!isStopping(a) && <span className={panel.cancelledBadge}> {describeArrival(a, live!.generated_at).badge}</span>}
               </span>
             ))}
           </span>
@@ -257,6 +271,7 @@ export function BusSidebar({
           <Section title="Route">
             <PanelHeader title={<RouteTitle route={route} heading />} clearLabel={`Clear route ${routeLabel(route)}`} onClear={onClearRoute} />
             <Directions route={route} direction={direction} counts={busCounts} onSelect={onSelectDirection} />
+            {live && <ServiceChanges live={live} stopsById={stopsById} />}
             <button
               type="button"
               className={sidebarStyles.recenterButton}

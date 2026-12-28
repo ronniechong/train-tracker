@@ -11,6 +11,7 @@ const BADGE_CLASS: Record<BusArrivalState, string> = {
   scheduled: panel.scheduledBadge,
   not_tracked: panel.scheduledBadge,
   cancelled: panel.cancelledBadge,
+  skipped: panel.cancelledBadge,
 }
 
 /** The next buses at a stop, for both the sidebar and the map popup. One line
