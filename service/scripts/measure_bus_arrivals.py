@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import heapq
 import zlib
+from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta, timezone
@@ -28,7 +29,18 @@ from traintracker.bus.feed import parse_trip_updates, parse_vehicle_positions
 from traintracker.bus.index import BusIndex, index_files
 from traintracker.bus.live_route import delays_by_stop
 from traintracker.bus.matcher import LiveTripRef, match_trip, trip_in
-from traintracker.bus.range_check import BANDS, HORIZONS_MIN, Sample, band_of, fit, gates, observed_arrivals, score
+from traintracker.bus.range_check import (
+    BANDS,
+    HORIZONS_MIN,
+    Sample,
+    band_of,
+    fit,
+    gates,
+    groups,
+    observed_arrivals,
+    score,
+)
+from traintracker.bus.state import MAX_POSITION_AGE_S
 from traintracker.gtfs.gtfstime import MELBOURNE_TZ, service_day_start_utc
 from traintracker.poller.raw_buffer import RawFrame, read_frames
 
@@ -93,7 +105,7 @@ def collect(data: Path, days: list[date]) -> dict[date, list[Sample]]:
     trips = Trips(indexes, set(days))
     tracks: dict[tuple[str, str], dict[int, tuple[float, float]]] = defaultdict(dict)
     known: dict[tuple[str, str], tuple[int, TimetableTrip, date]] = {}
-    shown: dict[tuple[str, str, int, int], tuple[float, float, bool]] = {}
+    shown: dict[tuple[str, str, int, int], tuple[float, float, bool, float]] = {}
 
     # A service day runs from late the previous UTC day into the next one.
     utc_days = sorted({d + timedelta(days=k) for d in days for k in (-1, 0, 1)})
@@ -128,7 +140,8 @@ def collect(data: Path, days: list[date]) -> dict[date, list[Sample]]:
                     for minutes in HORIZONS_MIN:
                         if abs(ahead - minutes * 60) <= HALF_WINDOW_S:
                             shown.setdefault(
-                                (trip.trip_id, ref.start_date, i, minutes), (predicted, now, at_stop is None)
+                                (trip.trip_id, ref.start_date, i, minutes),
+                                (predicted, now, at_stop is None, predicted - day_start - trip.arr_s[i]),
                             )
         print(f"{utc_day}: {polls} polls", flush=True)
 
@@ -138,15 +151,21 @@ def collect(data: Path, days: list[date]) -> dict[date, list[Sample]]:
         if (shape := trips.shape(known[key][0], known[key][1].pattern.shape_id)) is not None
     }
     samples: dict[date, list[Sample]] = defaultdict(list)
+    reported = {key: sorted(track) for key, track in tracks.items()}
     unseen = 0
-    for (trip_id, stamp, i, minutes), (predicted, now, estimated) in shown.items():
+    for (trip_id, stamp, i, minutes), (predicted, now, estimated, late) in shown.items():
         reached = actual.get((trip_id, stamp), {}).get(i)
         if reached is None:
             unseen += 1
             continue
+        times = reported[(trip_id, stamp)]
+        before = bisect_right(times, now)
+        tracked = before > 0 and now - times[before - 1] <= MAX_POSITION_AGE_S
         hour = datetime.fromtimestamp(now, ZoneInfo(MELBOURNE_TZ)).hour
         samples[datetime.strptime(stamp, "%Y%m%d").date()].append(
-            Sample(minutes, predicted, now, reached, estimated, band_of(hour))
+            Sample(
+                minutes, predicted, now, reached, estimated, band_of(hour), f"{stamp}/{trip_id}", late, tracked
+            )
         )
     print(f"trips {len(tracks)}, predictions {len(shown)}, no arrival observed for {unseen}")
     return samples
@@ -165,11 +184,10 @@ def report(samples: list[Sample], table) -> None:
         print(f"  {minutes:>2} min ahead     ", score([s for s in samples if s.minutes == minutes], table))
     for band in BANDS:
         print(f"  {band:<17}", score([s for s in samples if s.band == band], table))
-    for estimated in (False, True):
-        label = "stops we filled in" if estimated else "stops in the feed"
-        print(f"  {label:<17}", score([s for s in samples if s.estimated == estimated], table))
+    for name, group in groups(samples).items():
+        print(f"  {name:<18}", score(group, table))
     for gate, passed in gates(samples, table).items():
-        print(f"  {'PASS' if passed else 'FAIL'}  {gate}")
+        print(f"  {'too few' if passed is None else 'PASS' if passed else 'FAIL':<8}{gate}")
 
 
 def main() -> None:
