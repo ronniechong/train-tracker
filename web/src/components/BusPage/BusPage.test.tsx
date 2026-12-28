@@ -78,15 +78,23 @@ describe('BusPage', () => {
 
   it('goes from a search to a stop, in the URL and in this browser', async () => {
     open('/bus')
-    await screen.findByText(/Search for a route/)
+    await screen.findByText(/Choose a route/)
     await vi.waitFor(() => expect(busCalls()).toHaveLength(1))
-    await userEvent.type(screen.getByRole('combobox', { name: /Route number/ }), 'geelong{Enter}')
+    await userEvent.type(screen.getByRole('combobox', { name: /search a route/ }), 'geelong{Enter}')
     expect(url()).toBe('/bus/G01/0')
     await userEvent.click(await screen.findByRole('button', { name: /High St/ }))
     expect(url()).toBe('/bus/G01/0?stop=s1')
     expect(await screen.findByRole('link', { name: /This stop on the PTV website/ })).toHaveAttribute('href', 'https://ptv/s1')
     expect(JSON.parse(localStorage.getItem('traintracker-bus')!)).toEqual({ routeId: 'G01', direction: 0, stopId: 's1' })
     expect(trackEvent).toHaveBeenCalledWith('select-bus-stop', 'via list')
+  })
+
+  it('lists every route as soon as the box is clicked, and closes on Escape', async () => {
+    open('/bus')
+    await userEvent.click(screen.getByRole('combobox', { name: /search a route/ }))
+    expect(await screen.findByRole('option', { name: /1 · North Shore - Geelong/ })).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('option')).not.toBeInTheDocument()
   })
 
   it('returns to the remembered stop, and forgets it when cleared', async () => {

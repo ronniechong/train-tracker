@@ -25,16 +25,16 @@ describe('describeArrival', () => {
   it('gives an estimate only when there is a range', () => {
     const ranged = describeArrival(arrival({ earliest: '2026-01-05T01:09:00Z', latest: '2026-01-05T01:15:00Z' }), NOW)
     expect(ranged.estimate).toMatch(/^Likely \d+:09 – \d+:15/)
-    expect(describeArrival(arrival(), NOW)).toMatchObject({ estimate: null, note: 'Tracking this bus, estimate when closer' })
+    expect(describeArrival(arrival(), NOW)).toMatchObject({ badge: 'Live', estimate: null, note: 'Estimate when closer' })
   })
 
   it('says the time is uncertain once the timetable time has passed with no range', () => {
     const text = describeArrival(arrival({ scheduled_at: '2026-01-05T00:50:00Z' }), NOW)
-    expect(text).toMatchObject({ estimate: null, note: 'Tracking this bus, time uncertain' })
+    expect(text).toMatchObject({ badge: 'Live', estimate: null, note: 'Time uncertain' })
   })
 
   it('does not call an untracked bus cancelled', () => {
-    expect(describeArrival(arrival({ state: 'not_tracked' }), NOW).note).toBe('No live data, may still be running')
+    expect(describeArrival(arrival({ state: 'not_tracked' }), NOW)).toMatchObject({ badge: 'No live data', note: 'May still be running' })
   })
 })
 

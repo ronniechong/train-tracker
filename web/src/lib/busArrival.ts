@@ -4,9 +4,10 @@ import { formatTime } from './formatTime'
 export interface ArrivalText {
   /** Always the published timetable time, whatever else is known. */
   time: string
+  badge: string
   /** Our estimate, kept apart from the published time. */
   estimate: string | null
-  note: string
+  note: string | null
 }
 
 /** "12:23 – 12:29 PM": the first AM/PM is dropped when both match. */
@@ -20,20 +21,20 @@ export function describeArrival(arrival: BusArrival, now: string): ArrivalText {
   const time = formatTime(arrival.scheduled_at)
   switch (arrival.state) {
     case 'cancelled':
-      return { time, estimate: null, note: 'PTV says cancelled' }
+      return { time, badge: 'Cancelled', estimate: null, note: null }
     case 'not_tracked':
-      return { time, estimate: null, note: 'No live data, may still be running' }
+      return { time, badge: 'No live data', estimate: null, note: 'May still be running' }
     case 'scheduled':
-      return { time, estimate: null, note: 'Timetable only' }
+      return { time, badge: 'Scheduled', estimate: null, note: null }
   }
-  const tracking = arrival.state === 'live' ? 'Tracking this bus' : 'Bus not visible yet'
+  const badge = arrival.state === 'live' ? 'Live' : 'Predicted'
   if (arrival.earliest && arrival.latest) {
     const estimate = `Likely ${formatRange(arrival.earliest, arrival.latest)}`
-    return { time, estimate, note: arrival.estimated ? `${tracking}, estimated from nearby stops` : tracking }
+    return { time, badge, estimate, note: arrival.estimated ? 'from nearby stops' : null }
   }
   // Long delays in the feed are mostly wrong, so no figure is given.
-  if (Date.parse(arrival.scheduled_at) < Date.parse(now)) return { time, estimate: null, note: `${tracking}, time uncertain` }
-  return { time, estimate: null, note: `${tracking}, estimate when closer` }
+  const passed = Date.parse(arrival.scheduled_at) < Date.parse(now)
+  return { time, badge, estimate: null, note: passed ? 'Time uncertain' : 'Estimate when closer' }
 }
 
 /** Arrivals at one row of the stop list. A loop can visit a stop twice, and

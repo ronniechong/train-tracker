@@ -1,4 +1,5 @@
 import type { BusLive, BusRoute, BusRouteDetail, Train } from '../api-types'
+import { placeName } from '../lib/busSearch'
 import type { Bounds, Geometry, Route, Station } from '../geometry'
 
 // Blue and orange stay apart for the common kinds of colour blindness.
@@ -58,7 +59,7 @@ export function busMarkers(
     for (const bus of buses) {
       const routeId = `${direction}:${bus.destination}`
       routesById.set(routeId, {
-        id: routeId, name: `${route.number || route.name} to ${bus.destination}`,
+        id: routeId, name: `${route.number || route.name} to ${placeName(bus.destination)}`,
         color: directionColor(direction), stationIds: [], shape: [],
       })
       const stops = detail?.patterns.find((p) => p.id === bus.pattern_id)?.stop_ids
