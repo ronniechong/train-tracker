@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
-import type * as maplibregl from 'maplibre-gl'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import * as maplibregl from 'maplibre-gl'
 import { BUS_MAP_CONFIG } from '../../map/busMapConfig'
 import type { BusMapData } from '../../map/busGeometry'
 import { createMapController } from '../../map/mapController'
-import { createStationPopupManager, type StationPopupManager } from '../../map/stationPopup'
+import '../../map/stationPopup.css'
+import '../../map/popupTip.css'
 import { createTrainMarkerManager, type TrainMarkerManager } from '../../map/trainMarkers'
 import { createTrainPopupManager, type TrainPopupManager } from '../../map/trainPopup'
 import { LoadingOverlay } from '../LoadingOverlay'
 import type { BusStop, Train } from '../../api-types'
-import type { Route, Station } from '../../geometry'
+import type { Route } from '../../geometry'
 import type { Theme } from '../../hooks/useTheme'
 import { cx } from '../../lib/cx'
 import styles from './MapView.module.css'
@@ -22,6 +24,7 @@ interface BusMapViewProps {
   markers: { trains: Map<string, Train>; routesById: Map<string, Route> }
   routeId: string | null
   stop: BusStop | null
+  stopPopup: ReactNode
   selectedBusId: string | null
   onBusClick: (id: string) => void
   onStopClick: (stopId: string | null) => void
@@ -38,16 +41,17 @@ function replaceAll<V>(target: Map<string, V>, source: Iterable<readonly [string
  * popups. Those keep the lookup maps they are given, so the maps are refilled
  * rather than replaced. */
 export function BusMapView({
-  className, mapData, markers, routeId, stop, selectedBusId, onBusClick, onStopClick, theme, recenterRequest,
+  className, mapData, markers, routeId, stop, stopPopup, selectedBusId, onBusClick, onStopClick, theme, recenterRequest,
 }: BusMapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const markerManagerRef = useRef<TrainMarkerManager | null>(null)
   const busPopupRef = useRef<TrainPopupManager | null>(null)
-  const stopPopupRef = useRef<StationPopupManager | null>(null)
+  const stopPopupRef = useRef<maplibregl.Popup | null>(null)
+  // React fills this element; MapLibre places it.
+  const [stopPopupElement] = useState(() => document.createElement('div'))
   const controllerRef = useRef(createMapController(BUS_MAP_CONFIG))
   const routesByIdRef = useRef(new Map<string, Route>())
-  const stopsByIdRef = useRef(new Map<string, Station>())
   const onBusClickRef = useRef(onBusClick)
   onBusClickRef.current = onBusClick
   const onStopClickRef = useRef(onStopClick)
@@ -70,14 +74,17 @@ export function BusMapView({
         map, routesByIdRef.current, (id) => onBusClickRef.current(id), () => {},
       )
       busPopupRef.current = createTrainPopupManager(map, routesByIdRef.current)
-      stopPopupRef.current = createStationPopupManager(map, stopsByIdRef.current, new Map(), new Map())
+      stopPopupRef.current = new maplibregl.Popup({
+        className: 'station-popup', closeButton: false, closeOnClick: false, focusAfterOpen: false,
+        maxWidth: 'none', offset: 10,
+      }).setDOMContent(stopPopupElement)
       setLoaded(true)
     })
 
     return () => {
       markerManagerRef.current?.destroy()
       busPopupRef.current?.destroy()
-      stopPopupRef.current?.destroy()
+      stopPopupRef.current?.remove()
       map.remove()
       mapRef.current = null
       setLoaded(false)
@@ -86,7 +93,6 @@ export function BusMapView({
 
   useEffect(() => {
     if (!loaded || !mapRef.current) return
-    replaceAll(stopsByIdRef.current, mapData.geometry.stations.map((s) => [s.id, s] as const))
     controllerRef.current.setGeometry(mapRef.current, mapData.geometry, mapData.routesByStationId)
   }, [loaded, mapData])
 
@@ -98,9 +104,11 @@ export function BusMapView({
 
   useEffect(() => {
     if (!loaded || !mapRef.current) return
-    stopPopupRef.current?.sync(stop?.stop_id ?? null, null)
-    if (stop) {
-      const map = mapRef.current
+    const map = mapRef.current
+    if (!stop) {
+      stopPopupRef.current?.remove()
+    } else {
+      stopPopupRef.current?.setLngLat([stop.lon, stop.lat]).addTo(map)
       map.easeTo({ center: [stop.lon, stop.lat], zoom: Math.max(map.getZoom(), STOP_ZOOM) })
     }
     // Only when a different stop is chosen, not on each day's refetch.
@@ -125,6 +133,7 @@ export function BusMapView({
     <main className={cx(styles.mapContainer, styles.busMap, className)}>
       <div ref={containerRef} className={styles.map} />
       <LoadingOverlay visible={!loaded} />
+      {createPortal(stopPopup, stopPopupElement)}
     </main>
   )
 }

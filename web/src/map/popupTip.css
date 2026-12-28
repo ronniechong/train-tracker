@@ -1,0 +1,46 @@
+/* Joins a popup's arrow to its box: the arrow overlaps the box's border by
+   exactly that border's width, and the box has no rounded corner where the
+   arrow meets it. Global for the same reason as stationPopup.css. */
+:is(.station-popup, .train-popup) .maplibregl-popup-tip {
+  position: relative;
+}
+
+:is(.station-popup, .train-popup):is(.maplibregl-popup-anchor-bottom, .maplibregl-popup-anchor-bottom-left, .maplibregl-popup-anchor-bottom-right) .maplibregl-popup-tip {
+  margin-top: -1px;
+  border-top-color: var(--color-panel-bg);
+  filter: drop-shadow(0 1px 0 var(--color-border));
+}
+
+:is(.station-popup, .train-popup):is(.maplibregl-popup-anchor-top, .maplibregl-popup-anchor-top-left, .maplibregl-popup-anchor-top-right) .maplibregl-popup-tip {
+  margin-bottom: -1px;
+  border-bottom-color: var(--color-panel-bg);
+  filter: drop-shadow(0 -1px 0 var(--color-border));
+}
+
+:is(.station-popup, .train-popup).maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  margin-right: -1px;
+  border-right-color: var(--color-panel-bg);
+  filter: drop-shadow(-1px 0 0 var(--color-border));
+}
+
+:is(.station-popup, .train-popup).maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  margin-left: -1px;
+  border-left-color: var(--color-panel-bg);
+  filter: drop-shadow(1px 0 0 var(--color-border));
+}
+
+:is(.station-popup, .train-popup).maplibregl-popup-anchor-top-left .maplibregl-popup-content {
+  border-top-left-radius: 0;
+}
+
+:is(.station-popup, .train-popup).maplibregl-popup-anchor-top-right .maplibregl-popup-content {
+  border-top-right-radius: 0;
+}
+
+:is(.station-popup, .train-popup).maplibregl-popup-anchor-bottom-left .maplibregl-popup-content {
+  border-bottom-left-radius: 0;
+}
+
+:is(.station-popup, .train-popup).maplibregl-popup-anchor-bottom-right .maplibregl-popup-content {
+  border-bottom-right-radius: 0;
+}

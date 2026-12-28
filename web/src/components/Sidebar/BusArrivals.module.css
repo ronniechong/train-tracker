@@ -1,0 +1,18 @@
+/* Second line of an arrival, under the grid's three columns. */
+.arrivalDetail {
+  grid-column: 1 / -1;
+  margin: -0.25rem 0 0.2rem;
+  color: var(--color-text-dim);
+  font-size: var(--font-size-xs);
+}
+
+.compact.compact {
+  grid-template-columns: auto 1fr auto;
+}
+
+.inlineDetail {
+  align-self: center;
+  color: var(--color-text-dim);
+  font-size: var(--font-size-xs);
+  line-height: 1.25;
+}

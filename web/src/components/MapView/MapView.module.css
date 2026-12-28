@@ -59,3 +59,7 @@
 .busMap :global(.train-marker) {
   z-index: 1;
 }
+
+.busMap :global(.maplibregl-popup) {
+  z-index: 2;
+}

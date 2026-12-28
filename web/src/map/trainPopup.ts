@@ -1,5 +1,6 @@
 import * as maplibregl from 'maplibre-gl'
 import './trainPopup.css'
+import './popupTip.css'
 import { relativeTime } from '../lib/relativeTime'
 import type { Route } from '../geometry'
 import {

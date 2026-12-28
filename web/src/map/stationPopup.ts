@@ -1,5 +1,6 @@
 import * as maplibregl from 'maplibre-gl'
 import './stationPopup.css'
+import './popupTip.css'
 import type { Route, Station } from '../geometry'
 import { formatTime } from '../lib/formatTime'
 import type { ScheduledTrain, StationScheduleResponse } from '../api-types'

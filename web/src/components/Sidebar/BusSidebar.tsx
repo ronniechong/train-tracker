@@ -5,28 +5,22 @@ import { SearchBox } from '../Search/SearchBox'
 import { useNavTabs } from '../../hooks/useNavTabs'
 import type { Loaded } from '../../hooks/useBusApi'
 import type { Theme } from '../../hooks/useTheme'
-import type { BusArrivalState, BusLive, BusPattern, BusRoute, BusRouteDetail, BusStop } from '../../api-types'
+import type { BusLive, BusPattern, BusRoute, BusRouteDetail, BusStop } from '../../api-types'
 import { trackEvent } from '../../lib/analytics'
 import { arrivalsAt, describeArrival } from '../../lib/busArrival'
-import { placeName, routeNameParts, stopNameParts } from '../../lib/busNames'
+import { placeName } from '../../lib/busNames'
 import { routeLabel, searchBusRoutes } from '../../lib/busSearch'
 import { cx } from '../../lib/cx'
 import { formatTime } from '../../lib/formatTime'
 import { haversineM } from '../../lib/geo'
 import { directionColor } from '../../map/busGeometry'
+import { BusArrivals } from './BusArrivals'
+import { RouteTitle, StopTitle } from './BusTitles'
 import { SidebarFooter } from './SidebarFooter'
 import sidebarStyles from './Sidebar.module.css'
 import panel from '../StationPanel/StationPanel.module.css'
 import list from '../TrainList/TrainList.module.css'
 import styles from './BusSidebar.module.css'
-
-const BADGE_CLASS: Record<BusArrivalState, string> = {
-  live: panel.onTimeBadge,
-  predicted: panel.scheduledBadge,
-  scheduled: panel.scheduledBadge,
-  not_tracked: panel.scheduledBadge,
-  cancelled: panel.cancelledBadge,
-}
 
 const dayFormatter = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 
@@ -42,31 +36,6 @@ function day(date: string): string {
 
 function towards(destinations: string[]): string {
   return [...new Set(destinations.map(placeName))].slice(0, 2).join(' / ')
-}
-
-function RouteTitle({ route, heading = false }: { route: BusRoute; heading?: boolean }) {
-  const { main, via, labels } = routeNameParts(route.name)
-  return (
-    <span className={cx(styles.routeTitle, heading && styles.heading)}>
-      <span className={styles.routeNumber}>{route.number}</span>{' '}
-      <span className={styles.titleText}>
-        <span className={styles.titleMain}>{main}</span>{' '}
-        {via && <span className={styles.titleSub}>via {via}</span>}{' '}
-        {labels.map((label) => <span key={label} className={styles.label}>{label}</span>)}
-      </span>
-    </span>
-  )
-}
-
-function StopTitle({ stop, heading = false }: { stop: BusStop; heading?: boolean }) {
-  const { main, at } = stopNameParts(stop.name)
-  return (
-    <span className={cx(styles.titleText, heading && styles.heading)}>
-      <span className={styles.titleMain}>{main}</span>{' '}
-      {at && <span className={styles.titleSub}>at {at}</span>}{' '}
-      {stop.bay && <span className={styles.label}>{stop.bay}</span>}
-    </span>
-  )
 }
 
 function PanelHeader({ title, clearLabel, onClear }: { title: ReactNode; clearLabel: string; onClear: () => void }) {
@@ -121,20 +90,7 @@ function StopPanel({ stop, live, pattern, index, onClear }: {
       {stop.near_station && <p className={panel.caption}>Near {stop.near_station} station</p>}
       <h3 className={panel.subheading}>Next buses</h3>
       {live && arrivals.length === 0 && <p className={panel.empty}>No buses in the next 90 minutes.</p>}
-      <ul className={panel.scheduleList}>
-        {arrivals.map((arrival) => {
-          const text = describeArrival(arrival, live!.generated_at)
-          const detail = [text.estimate, text.note, arrival.last_stop && 'Ends here'].filter(Boolean).join(' · ')
-          return (
-            <li key={`${arrival.service_date}:${arrival.trip_id}:${arrival.stop_index}`} className={panel.scheduleRow}>
-              <span className={panel.scheduleHeadsign} title={arrival.destination}>{placeName(arrival.destination)}</span>
-              <span className={panel.scheduleTime}>{text.time}</span>
-              <span className={BADGE_CLASS[arrival.state]}>{text.badge}</span>
-              {detail && <span className={styles.arrivalDetail}>{detail}</span>}
-            </li>
-          )
-        })}
-      </ul>
+      {live && <BusArrivals arrivals={arrivals} now={live.generated_at} />}
       {others.length > 0 && <p className={panel.caption}>Also here: {others.map((r) => r.number).join(', ')}</p>}
       {stop.url && (
         <p className={panel.caption}>

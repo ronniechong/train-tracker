@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { BusMapView } from '../MapView/BusMapView'
+import { BusStopPopup } from '../MapView/BusStopPopup'
 import { BusSidebar } from '../Sidebar/BusSidebar'
 import { useBusLive, useBusRouteDetails, useBusRoutes } from '../../hooks/useBusApi'
 import { useBusRouteGate } from '../../hooks/useBusFeature'
@@ -125,6 +126,7 @@ export function BusPage() {
         markers={markers}
         routeId={route?.id ?? null}
         stop={stop}
+        stopPopup={route && stop && <BusStopPopup stop={stop} route={route} live={live.data?.get(direction) ?? null} />}
         selectedBusId={selectedBusId}
         onBusClick={(id) => setSelectedBusId((prev) => (prev === id ? null : id))}
         onStopClick={(id) => {

@@ -9,11 +9,6 @@
   box-shadow: var(--shadow-md);
 }
 
-.train-popup .maplibregl-popup-tip {
-  border-top-color: var(--color-panel-bg);
-  border-bottom-color: var(--color-panel-bg);
-}
-
 .train-popup-content {
   display: flex;
   flex-direction: column;
