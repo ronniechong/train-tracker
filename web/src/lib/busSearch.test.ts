@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BusRoute } from '../api-types'
-import { placeName, searchBusRoutes } from './busSearch'
+import { searchBusRoutes } from './busSearch'
 
 function route(id: string, number: string, name: string): BusRoute {
   return { id, number, name, directions: [{ id: 0, destinations: ['Hospital'] }], last_seen_at: null }
@@ -11,12 +11,6 @@ const ROUTES = [
   route('L01', '1', 'Moe - Traralgon'), route('G01', '1', 'North Shore - Geelong'), route('KM1', '', 'Kilmore Town Service'),
 ]
 const ids = (query: string) => searchBusRoutes(ROUTES, query).map((r) => r.id)
-
-it('drops an unfinished bracket from a destination', () => {
-  expect(placeName('Deakin University (')).toBe('Deakin University')
-  expect(placeName('Mall (via Hospital) (vi')).toBe('Mall (via Hospital)')
-  expect(placeName('Station (via Mall)')).toBe('Station (via Mall)')
-})
 
 describe('searchBusRoutes', () => {
   it('puts exact numbers first, then numbers starting with it', () => {

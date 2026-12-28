@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Header } from '../Header'
 import { Section, Placeholder } from '../Section'
 import { SearchBox } from '../Search/SearchBox'
@@ -8,7 +8,8 @@ import type { Theme } from '../../hooks/useTheme'
 import type { BusArrivalState, BusLive, BusPattern, BusRoute, BusRouteDetail, BusStop } from '../../api-types'
 import { trackEvent } from '../../lib/analytics'
 import { arrivalsAt, describeArrival } from '../../lib/busArrival'
-import { placeName, routeLabel, searchBusRoutes } from '../../lib/busSearch'
+import { placeName, routeNameParts, stopNameParts } from '../../lib/busNames'
+import { routeLabel, searchBusRoutes } from '../../lib/busSearch'
 import { cx } from '../../lib/cx'
 import { formatTime } from '../../lib/formatTime'
 import { haversineM } from '../../lib/geo'
@@ -17,7 +18,6 @@ import { SidebarFooter } from './SidebarFooter'
 import sidebarStyles from './Sidebar.module.css'
 import panel from '../StationPanel/StationPanel.module.css'
 import list from '../TrainList/TrainList.module.css'
-import search from '../Search/Search.module.css'
 import styles from './BusSidebar.module.css'
 
 const BADGE_CLASS: Record<BusArrivalState, string> = {
@@ -44,14 +44,35 @@ function towards(destinations: string[]): string {
   return [...new Set(destinations.map(placeName))].slice(0, 2).join(' / ')
 }
 
-function routeTitle(route: BusRoute): string {
-  return route.number ? `${route.number} · ${route.name}` : route.name
+function RouteTitle({ route, heading = false }: { route: BusRoute; heading?: boolean }) {
+  const { main, via, labels } = routeNameParts(route.name)
+  return (
+    <span className={cx(styles.routeTitle, heading && styles.heading)}>
+      <span className={styles.routeNumber}>{route.number}</span>{' '}
+      <span className={styles.titleText}>
+        <span className={styles.titleMain}>{main}</span>{' '}
+        {via && <span className={styles.titleSub}>via {via}</span>}{' '}
+        {labels.map((label) => <span key={label} className={styles.label}>{label}</span>)}
+      </span>
+    </span>
+  )
 }
 
-function PanelHeader({ name, clearLabel, onClear }: { name: string; clearLabel: string; onClear: () => void }) {
+function StopTitle({ stop, heading = false }: { stop: BusStop; heading?: boolean }) {
+  const { main, at } = stopNameParts(stop.name)
+  return (
+    <span className={cx(styles.titleText, heading && styles.heading)}>
+      <span className={styles.titleMain}>{main}</span>{' '}
+      {at && <span className={styles.titleSub}>at {at}</span>}{' '}
+      {stop.bay && <span className={styles.label}>{stop.bay}</span>}
+    </span>
+  )
+}
+
+function PanelHeader({ title, clearLabel, onClear }: { title: ReactNode; clearLabel: string; onClear: () => void }) {
   return (
     <div className={panel.header}>
-      <span className={panel.name}>{name}</span>
+      {title}
       <button type="button" className={panel.close} onClick={onClear} aria-label={clearLabel}>×</button>
     </div>
   )
@@ -96,7 +117,7 @@ function StopPanel({ stop, live, pattern, index, onClear }: {
   const others = stop.routes.filter((r) => r.id !== live?.route_id && r.number)
   return (
     <Section title="Stop">
-      <PanelHeader name={stop.name + (stop.bay ? ` (bay ${stop.bay})` : '')} clearLabel="Clear stop" onClear={onClear} />
+      <PanelHeader title={<StopTitle stop={stop} heading />} clearLabel="Clear stop" onClear={onClear} />
       {stop.near_station && <p className={panel.caption}>Near {stop.near_station} station</p>}
       <h3 className={panel.subheading}>Next buses</h3>
       {live && arrivals.length === 0 && <p className={panel.empty}>No buses in the next 90 minutes.</p>}
@@ -126,8 +147,8 @@ function StopPanel({ stop, live, pattern, index, onClear }: {
   )
 }
 
-function StopRow({ name, selected, live, pattern, index, onClick }: {
-  name: string
+function StopRow({ stop, selected, live, pattern, index, onClick }: {
+  stop: BusStop
   selected: boolean
   live: BusLive | null
   pattern: BusPattern
@@ -140,7 +161,7 @@ function StopRow({ name, selected, live, pattern, index, onClick }: {
     <li>
       <button type="button" className={cx(list.row, selected && list.highlighted)} aria-pressed={selected} onClick={onClick}>
         <span className={list.rowMain}>
-          <span className={list.lineName}>{name}</span>
+          <StopTitle stop={stop} />
           <span className={styles.times}>
             {arrivals.length === 0 && live && <span className={panel.trainMeta}>None in 90 min</span>}
             {arrivals.map((a) => (
@@ -258,7 +279,7 @@ export function BusSidebar({
         keyOf={(r) => r.id}
         onSelect={onSelectRoute}
         renderResult={(r) => (
-          <span className={search.stationName}>{routeTitle(r)}</span>
+          <RouteTitle route={r} />
         )}
       />
       {routes.error && <Section><Placeholder>Bus data isn’t available right now. Try again later.</Placeholder></Section>}
@@ -271,7 +292,7 @@ export function BusSidebar({
       {route && (
         <>
           <Section title="Route">
-            <PanelHeader name={routeTitle(route)} clearLabel={`Clear route ${routeLabel(route)}`} onClear={onClearRoute} />
+            <PanelHeader title={<RouteTitle route={route} heading />} clearLabel={`Clear route ${routeLabel(route)}`} onClear={onClearRoute} />
             <Directions route={route} direction={direction} counts={busCounts} onSelect={onSelectDirection} />
             <button
               type="button"
@@ -316,17 +337,20 @@ export function BusSidebar({
             )}
             {pattern && (
               <ol className={styles.stops}>
-                {pattern.stop_ids.map((id, index) => (
-                  <StopRow
-                    key={`${id}:${index}`}
-                    name={stopsById.get(id)?.name ?? id}
-                    selected={id === stop?.stop_id}
-                    live={live}
-                    pattern={pattern}
-                    index={index}
-                    onClick={() => onSelectStop(id, 'list')}
-                  />
-                ))}
+                {pattern.stop_ids.map((id, index) => {
+                  const rowStop = stopsById.get(id)
+                  return rowStop && (
+                    <StopRow
+                      key={`${id}:${index}`}
+                      stop={rowStop}
+                      selected={id === stop?.stop_id}
+                      live={live}
+                      pattern={pattern}
+                      index={index}
+                      onClick={() => onSelectStop(id, 'list')}
+                    />
+                  )
+                })}
               </ol>
             )}
           </Section>

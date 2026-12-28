@@ -92,7 +92,7 @@ describe('BusPage', () => {
   it('lists every route as soon as the box is clicked, and closes on Escape', async () => {
     open('/bus')
     await userEvent.click(screen.getByRole('combobox', { name: /search a route/ }))
-    expect(await screen.findByRole('option', { name: /1 · North Shore - Geelong/ })).toBeInTheDocument()
+    expect(await screen.findByRole('option', { name: /1 North Shore - Geelong/ })).toBeInTheDocument()
     await userEvent.keyboard('{Escape}')
     expect(screen.queryByRole('option')).not.toBeInTheDocument()
   })

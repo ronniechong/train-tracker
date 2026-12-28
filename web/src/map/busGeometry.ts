@@ -1,5 +1,5 @@
 import type { BusLive, BusRoute, BusRouteDetail, Train } from '../api-types'
-import { placeName } from '../lib/busSearch'
+import { placeName } from '../lib/busNames'
 import type { Bounds, Geometry, Route, Station } from '../geometry'
 
 // Blue and orange stay apart for the common kinds of colour blindness.

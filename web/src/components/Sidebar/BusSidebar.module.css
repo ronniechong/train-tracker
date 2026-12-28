@@ -1,4 +1,54 @@
-/* Text styles come from the train panels; only layout is defined here. */
+/* Text styles come from the train panels, except the route and stop titles,
+   which are built from several parts. */
+
+.routeTitle {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
+}
+
+.routeNumber {
+  flex-shrink: 0;
+  min-width: 1.9rem;
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.routeNumber:empty {
+  display: none;
+}
+
+.titleText {
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
+}
+
+.titleSub {
+  color: var(--color-text-dim);
+  font-size: var(--font-size-xs);
+}
+
+.label {
+  display: inline-block;
+  padding: 0 0.35rem;
+  color: var(--color-text-dim);
+  font-size: var(--font-size-xs);
+  background: color-mix(in srgb, var(--color-text-dim) 15%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.heading .routeNumber {
+  min-width: 0;
+  font-size: var(--font-size-md);
+}
+
+.heading .titleMain {
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+}
 
 .warning {
   margin: 0 0 0.4rem;

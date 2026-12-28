@@ -4,11 +4,6 @@ export function routeLabel(route: BusRoute): string {
   return route.number || route.name
 }
 
-/** PTV cuts some destinations short, as in "Deakin University (". */
-export function placeName(destination: string): string {
-  return destination.replace(/\s*\([^)]*$/, '')
-}
-
 /** Every route when the query is empty. Matches the number, or every word against the name and destinations, which
  * carry the town. Closest number matches come first: "1" is in many numbers. */
 export function searchBusRoutes(routes: BusRoute[], query: string): BusRoute[] {
