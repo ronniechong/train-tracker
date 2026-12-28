@@ -1,3 +1,5 @@
+import math
+from array import array
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -11,7 +13,8 @@ from traintracker.bus.feed import (
     parse_trip_updates,
     parse_vehicle_positions,
 )
-from traintracker.bus.live_route import ArrivalState, RouteView
+from traintracker.bus.index import Shape
+from traintracker.bus.live_route import ArrivalState, RouteView, heading_at
 from traintracker.bus.matcher import LiveTripRef, TripMatcher
 from traintracker.bus.state import BusState
 from traintracker.gtfs.gtfstime import service_day_start_utc
@@ -80,6 +83,18 @@ def test_a_tracked_bus_gives_live_ranges_for_stops_ahead_only(world):
     assert arrivals[6].earliest < arrivals[6].latest
     (bus,) = world.live(now).buses
     assert bus.next_stop_index == 5
+    here, ahead = world.trip.pattern.stops[5], world.trip.pattern.stops[6]
+    toward = math.degrees(math.atan2((ahead.lon - here.lon) * math.cos(math.radians(here.lat)), ahead.lat - here.lat))
+    assert abs((bus.heading - toward + 180) % 360 - 180) < 90
+
+
+def test_heading_follows_the_line_out_and_back():
+    # 1 km north, then back the same way.
+    line = Shape(array("d", [-38.0, -37.991, -38.0]), array("d", [145.0] * 3), array("d", [0, 1000, 2000]))
+    assert heading_at(line, 500) == 0
+    assert heading_at(line, 1500) == 180
+    assert heading_at(line, 0) == 0 and heading_at(line, 2000) == 180
+    assert heading_at(line, None) is None and heading_at(None, 5) is None
 
 
 def test_a_late_bus_is_still_expected_after_its_predicted_time(world):

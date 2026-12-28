@@ -3,6 +3,8 @@ each stop. Reads memory and the local index only."""
 
 from __future__ import annotations
 
+import math
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -27,6 +29,9 @@ OVERDUE_S = 300
 NOT_TRACKED_AFTER_S = 300
 AT_STOP_M = 30.0
 TIMETABLE_CACHE = 32
+SHAPE_CACHE = 64
+# Either side of the bus, so one short kink in the line can't turn the arrow.
+HEADING_SPAN_M = 20.0
 
 TripKey = tuple[str, str]  # timetable trip_id, YYYYMMDD
 
@@ -64,6 +69,9 @@ class LiveBus:
     position: LivePosition
     off_route: bool | None
     next_stop_index: int | None
+    # Compass direction of the route line at the bus. The feed's own bearing is
+    # missing for some buses and backwards for others.
+    heading: float | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +88,7 @@ class RouteView:
         self._index: BusIndex | None = None
         self.catalogue: Catalogue | None = None
         self.timetable = lru_cache(maxsize=TIMETABLE_CACHE)(self._load_timetable)
+        self.shape = lru_cache(maxsize=SHAPE_CACHE)(self._load_shape)
         self._by_trip_header: int | None = None
         self._predictions: dict[TripKey, tuple[StopPrediction, ...]] = {}
         self._cancelled: set[TripKey] = set()
@@ -88,13 +97,14 @@ class RouteView:
         self._index = index
         self.catalogue = Catalogue(index) if index else None
         self.timetable.cache_clear()
+        self.shape.cache_clear()
         self._by_trip_header = None
 
     @property
     def timetable_version(self) -> str:
         return self._index.path.stem.removeprefix("bus-index-") if self._index else ""
 
-    def shape(self, shape_id: str) -> Shape | None:
+    def _load_shape(self, shape_id: str) -> Shape | None:
         return self._index.shape(shape_id) if self._index else None
 
     def _load_timetable(self, route: Route, direction: int) -> RouteTimetable:
@@ -151,6 +161,7 @@ class RouteView:
                     _next_stop(
                         trip, _stamp_start(stamp), bus, predictions.get((trip_id, stamp)), now.timestamp()
                     ),
+                    heading_at(self.shape(trip.pattern.shape_id), _along(bus)),
                 )
                 for (trip_id, stamp), bus in sorted(buses.items())
                 if (trip := timetable.by_id.get(trip_id)) is not None
@@ -258,6 +269,17 @@ def delays_by_stop(trip: TimetableTrip, by_seq: dict[int, StopPrediction], day_s
 
 def _along(bus: BusView | None) -> float | None:
     return None if bus is None or bus.off_route else bus.along_m
+
+
+def heading_at(shape: Shape | None, along_m: float | None) -> float | None:
+    if shape is None or along_m is None:
+        return None
+    last = len(shape.dist) - 1
+    a = max(bisect_right(shape.dist, along_m - HEADING_SPAN_M) - 1, 0)
+    b = min(bisect_left(shape.dist, along_m + HEADING_SPAN_M), last)
+    north = shape.lat[b] - shape.lat[a]
+    east = (shape.lon[b] - shape.lon[a]) * math.cos(math.radians(shape.lat[a]))
+    return round(math.degrees(math.atan2(east, north)) % 360, 1) if north or east else None
 
 
 def _next_stop(

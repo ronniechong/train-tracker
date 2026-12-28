@@ -114,6 +114,7 @@ class BusPosition(BaseModel):
     lat: float
     lon: float
     bearing: float | None
+    heading: float | None
     reported_at: datetime
     off_route: bool | None
     next_stop_index: int | None
@@ -245,6 +246,7 @@ def create_bus_app(
                 BusPosition(
                     trip_id=b.trip_id, service_date=b.service_date, destination=b.destination,
                     pattern_id=b.pattern_id, lat=b.position.lat, lon=b.position.lon, bearing=b.position.bearing,
+                    heading=b.heading,
                     reported_at=_utc(b.position.reported_at), off_route=b.off_route,
                     next_stop_index=b.next_stop_index,
                 )

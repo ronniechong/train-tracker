@@ -45,6 +45,8 @@ is complete enough to use.
 Refreshes about every 30 seconds.
 
 - `buses`: position, `reported_at`, `off_route` (over 100 m from the line),
+  `heading` (the route line's compass direction at the bus, `null` when off
+  route), `bearing` (the feed's own, sometimes missing or backwards),
   `pattern_id` and `next_stop_index` into that pattern's stops.
 - `stops`: up to 3 arrivals per stop within 90 minutes. A stop with none is
   left out. `last_stop` marks a trip that ends there.
