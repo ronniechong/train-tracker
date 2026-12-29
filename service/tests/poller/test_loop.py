@@ -54,9 +54,9 @@ class ScriptedGateway:
     timestamp/status script, without needing a real network or API key."""
 
     def __init__(self):
-        self.tu_ts = 1000
-        self.vp_ts = 1000
-        self.sa_ts = 1000
+        self.tu_ts = int(T0.timestamp())
+        self.vp_ts = int(T0.timestamp())
+        self.sa_ts = int(T0.timestamp())
         self.sa_has_alert = False
         self.fail_feeds: set[str] = set()
         self.rate_limit_remaining: int | None = None
@@ -141,17 +141,18 @@ async def test_coasting_advances_in_real_time_across_unchanged_cycles():
     await loop.run_cycle(T0)
 
     # Trip vanishes from both feeds entirely (new timestamp, no entities).
-    scripted.tu_ts = 2000
-    scripted.vp_ts = 2000
+    vanished_ts = int(T0.timestamp()) + 100
+    scripted.tu_ts = vanished_ts
+    scripted.vp_ts = vanished_ts
     empty_tu = gtfs_realtime_pb2.FeedMessage()
     empty_tu.header.gtfs_realtime_version = "2.0"
-    empty_tu.header.timestamp = 2000
+    empty_tu.header.timestamp = vanished_ts
 
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if "trip-updates" in path or "vehicle-positions" in path:
             return httpx.Response(200, content=empty_tu.SerializeToString())
-        return httpx.Response(200, content=_sa_bytes(2000))
+        return httpx.Response(200, content=_sa_bytes(vanished_ts))
 
     scripted.client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
 

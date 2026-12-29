@@ -21,6 +21,18 @@ from .ghost import TrackedTrainView, TrainLifecycleTracker
 from .headway import HeadwayInfo, HeadwayTracker
 from .merge import TrainSnapshot, merge
 
+# Judged on the feed header, not each vehicle's own timestamp: on a healthy
+# feed the header stays under a minute old, while a single vehicle's
+# timestamp can lag by 15 minutes.
+FROZEN_POSITIONS_AFTER_S = 300
+
+
+def _drop_frozen_positions(vp_feed: dict, cycle_time: datetime) -> dict:
+    header_ts = vp_feed.get("header", {}).get("timestamp")
+    if header_ts is None or cycle_time.timestamp() - int(header_ts) <= FROZEN_POSITIONS_AFTER_S:
+        return vp_feed
+    return {**vp_feed, "entity": []}
+
 
 class StateStore:
     def __init__(
@@ -76,7 +88,7 @@ class StateStore:
         self, tu_feed: dict, vp_feed: dict, cycle_time: datetime, backoff_active: bool = False,
         sa_feed: dict | None = None,
     ) -> dict[str, TrainSnapshot]:
-        snapshots, discrepancies = merge(tu_feed, vp_feed)
+        snapshots, discrepancies = merge(tu_feed, _drop_frozen_positions(vp_feed, cycle_time))
 
         # `None` means "no SA content cached yet this process" (poller
         # hasn't completed a first successful SA poll) - distinct from an

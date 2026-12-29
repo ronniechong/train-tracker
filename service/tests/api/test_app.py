@@ -71,14 +71,16 @@ async def _loop_with_vanished_train(first_seen_at: datetime) -> tuple[PollerLoop
     left in `store.latest_snapshots` at all. A fully vanished train must
     still show up in `/api/state`, not silently disappear."""
     vanished = False
+    first_ts = int(first_seen_at.timestamp())
+    vanished_ts = first_ts + 100
 
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if "trip-updates" in path:
-            return httpx.Response(200, content=_sa_bytes(2000) if vanished else _tu_bytes(1000))
+            return httpx.Response(200, content=_sa_bytes(vanished_ts) if vanished else _tu_bytes(first_ts))
         if "vehicle-positions" in path:
-            return httpx.Response(200, content=_sa_bytes(2000) if vanished else _vp_bytes(1000))
-        return httpx.Response(200, content=_sa_bytes(2000 if vanished else 1000))
+            return httpx.Response(200, content=_sa_bytes(vanished_ts) if vanished else _vp_bytes(first_ts))
+        return httpx.Response(200, content=_sa_bytes(vanished_ts if vanished else first_ts))
 
     gateway = GatewayClient(api_key="test-key")
     gateway._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -104,13 +106,16 @@ async def _running_loop() -> tuple[PollerLoop, StateStore]:
     populated the same way they would be in production -- avoids guessing
     at the API layer's dependencies' internal shapes from outside."""
 
+    now = datetime.now(timezone.utc)
+    ts = int(now.timestamp())
+
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if "trip-updates" in path:
-            return httpx.Response(200, content=_tu_bytes(1000))
+            return httpx.Response(200, content=_tu_bytes(ts))
         if "vehicle-positions" in path:
-            return httpx.Response(200, content=_vp_bytes(1000))
-        return httpx.Response(200, content=_sa_bytes(1000))
+            return httpx.Response(200, content=_vp_bytes(ts))
+        return httpx.Response(200, content=_sa_bytes(ts))
 
     gateway = GatewayClient(api_key="test-key")
     gateway._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -129,7 +134,7 @@ async def _running_loop() -> tuple[PollerLoop, StateStore]:
     # determinism -- the API's staleness check compares against wall-clock
     # `datetime.now()`, so a fixed historical cycle_time would always read
     # as stale here regardless of the feed actually being "fresh".
-    await loop.run_cycle(datetime.now(timezone.utc))
+    await loop.run_cycle(now)
     return loop, store
 
 
@@ -374,22 +379,24 @@ async def test_event_source_sends_snapshot_then_delta_on_change():
         # moved -- a real deployment does this via `hub.publish` in
         # poller/__main__.py's `_run_poll_loop`; driven directly here since
         # this test doesn't run the full main loop.
+        moved_ts = int(datetime.now(timezone.utc).timestamp()) + 10
+
         def moved_handler(request: httpx.Request) -> httpx.Response:
             path = request.url.path
             if "trip-updates" in path:
-                return httpx.Response(200, content=_tu_bytes(3000))
+                return httpx.Response(200, content=_tu_bytes(moved_ts))
             if "vehicle-positions" in path:
                 feed = gtfs_realtime_pb2.FeedMessage()
                 feed.header.gtfs_realtime_version = "2.0"
-                feed.header.timestamp = 3000
+                feed.header.timestamp = moved_ts
                 entity = feed.entity.add()
                 entity.id = "vp1"
                 entity.vehicle.trip.trip_id = "T1"
                 entity.vehicle.position.latitude = -37.90
                 entity.vehicle.position.longitude = 145.00
-                entity.vehicle.timestamp = 3000
+                entity.vehicle.timestamp = moved_ts
                 return httpx.Response(200, content=feed.SerializeToString())
-            return httpx.Response(200, content=_sa_bytes(3000))
+            return httpx.Response(200, content=_sa_bytes(moved_ts))
 
         loop._gateway._client = httpx.AsyncClient(transport=httpx.MockTransport(moved_handler))
         await loop.run_cycle(datetime.now(timezone.utc))

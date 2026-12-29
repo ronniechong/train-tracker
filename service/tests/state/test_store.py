@@ -4,7 +4,8 @@ from traintracker.state.completion import TripCompletionTracker, TripTerminus
 from traintracker.state.eventlog import InMemoryEventLog
 from traintracker.state.ghost import MAX_GHOST_AGE_S
 from traintracker.state.headway import HeadwayInfo
-from traintracker.state.store import StateStore
+from traintracker.metrics import STALENESS_THRESHOLD_S
+from traintracker.state.store import FROZEN_POSITIONS_AFTER_S, StateStore
 
 
 def _tu_feed(header_ts, trip_id, schedule_relationship="SCHEDULED"):
@@ -248,3 +249,65 @@ def test_headway_tracker_ticks_on_ingest_and_is_queryable():
 
     info = store.headway_for("PLAT_A", "r", 0, _at(0))
     assert info.sample_size == 4
+
+
+def _ingest_frozen_positions(store, tu_entities, until_s, backoff_active=False, step_s=10):
+    """Trip updates keep refreshing while the positions header stays at 0s."""
+    vp = _vp_feed("1000000", "trip-1", "1000000")
+    for offset in range(0, until_s + 1, step_s):
+        tu = {"header": {"timestamp": str(1_000_000 + offset)}, "entity": tu_entities}
+        store.ingest(tu, vp, _at(offset), backoff_active=backoff_active)
+
+
+def test_frozen_positions_limit_matches_the_stale_feed_flag():
+    assert FROZEN_POSITIONS_AFTER_S == STALENESS_THRESHOLD_S
+
+
+def test_positions_stay_live_up_to_the_frozen_limit():
+    store = StateStore(InMemoryEventLog(), InMemoryEventLog())
+    _ingest_frozen_positions(store, _tu_feed("1000000", "trip-1")["entity"], 300)
+    assert store.status_of("trip-1") == "live"
+    assert store.latest_snapshots["trip-1"].has_position
+
+
+def test_frozen_positions_age_through_coasting_to_ghost():
+    ghost_log = InMemoryEventLog()
+    store = StateStore(InMemoryEventLog(), ghost_log)
+    entities = _tu_feed("1000000", "trip-1")["entity"]
+
+    _ingest_frozen_positions(store, entities, 310)
+    assert store.status_of("trip-1") == "coasting"
+    assert store.view_of("trip-1").last_seen_at == _at(300)
+    assert store.latest_snapshots["trip-1"].has_schedule
+
+    for offset in range(320, 401, 10):
+        store.ingest(
+            {"header": {"timestamp": str(1_000_000 + offset)}, "entity": entities},
+            _vp_feed("1000000", "trip-1", "1000000"), _at(offset),
+        )
+    assert store.status_of("trip-1") == "ghost"
+
+    store.ingest(
+        {"header": {"timestamp": "1000410"}, "entity": entities},
+        _vp_feed("1000410", "trip-1", "1000410"), _at(410),
+    )
+    assert store.status_of("trip-1") == "live"
+    assert [e.reason for e in ghost_log.events] == ["reappeared"]
+
+
+def test_train_only_in_a_frozen_positions_feed_is_eventually_dropped():
+    store = StateStore(InMemoryEventLog(), InMemoryEventLog())
+    _ingest_frozen_positions(store, [], 300 + int(MAX_GHOST_AGE_S), step_s=60)
+    assert store.status_of("trip-1") is None
+
+
+def test_backoff_never_ghosts_trains_even_past_the_frozen_limit():
+    store = StateStore(InMemoryEventLog(), InMemoryEventLog())
+    _ingest_frozen_positions(store, [], 1800, backoff_active=True)
+    assert store.status_of("trip-1") == "coasting"
+
+
+def test_old_vehicle_timestamp_in_a_fresh_feed_stays_live():
+    store = StateStore(InMemoryEventLog(), InMemoryEventLog())
+    store.ingest(_tu_feed("1000900", "trip-1"), _vp_feed("1000900", "trip-1", "1000000"), _at(900))
+    assert store.status_of("trip-1") == "live"

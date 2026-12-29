@@ -137,6 +137,10 @@ async def test_get_line_status_unknown_line_returns_error(tmp_path, sample_stati
     assert "error" in result
 
 
+def _epoch(at: datetime) -> str:
+    return str(int(at.timestamp()))
+
+
 def _tu_entity(trip_id, route_id, schedule_relationship="SCHEDULED"):
     return {
         "id": trip_id,
@@ -162,14 +166,14 @@ async def test_get_line_status_counts_tracked_trips_and_cancellations(tmp_path, 
     ctx = _ctx(tmp_path, sample_static_zip_bytes)
     now = datetime.now(timezone.utc)
     tu_feed = {
-        "header": {"timestamp": "1784500000"},
+        "header": {"timestamp": _epoch(now)},
         "entity": [
             _tu_entity("T1", "2-PKM"),
             _tu_entity("T2", "2-PKM", schedule_relationship="CANCELED"),
             _tu_entity("OTHER_LINE", "2-CRB"),
         ],
     }
-    vp_feed = {"header": {"timestamp": "1784500000"}, "entity": [_vp_entity("T1", "2-PKM")]}
+    vp_feed = {"header": {"timestamp": _epoch(now)}, "entity": [_vp_entity("T1", "2-PKM")]}
     ctx.store.ingest(tu_feed, vp_feed, cycle_time=now)
 
     result = await get_line_status(ctx, line_name="Pakenham")
@@ -186,8 +190,8 @@ async def test_get_line_status_counts_tracked_trips_and_cancellations(tmp_path, 
 async def test_get_trip_reports_live_position_source_for_a_live_trip(tmp_path, sample_static_zip_bytes):
     ctx = _ctx(tmp_path, sample_static_zip_bytes)
     now = datetime.now(timezone.utc)
-    tu_feed = {"header": {"timestamp": "1784500000"}, "entity": [_tu_entity("T1", "2-PKM")]}
-    vp_feed = {"header": {"timestamp": "1784500000"}, "entity": [_vp_entity("T1", "2-PKM")]}
+    tu_feed = {"header": {"timestamp": _epoch(now)}, "entity": [_tu_entity("T1", "2-PKM")]}
+    vp_feed = {"header": {"timestamp": _epoch(now)}, "entity": [_vp_entity("T1", "2-PKM")]}
     ctx.store.ingest(tu_feed, vp_feed, cycle_time=now)
 
     result = await get_trip(ctx, trip_id="T1")
@@ -209,12 +213,12 @@ async def test_get_trip_returns_ghost_evidence_for_a_fully_vanished_trip(tmp_pat
     # for `ghost_duration_s` to come out sane at assertion time.
     real_now = datetime.now(timezone.utc)
     t0 = real_now - timedelta(seconds=COASTING_TIMEOUT_S + 20)
-    tu_feed = {"header": {"timestamp": "1784500000"}, "entity": [_tu_entity("T1", "2-PKM")]}
-    vp_feed = {"header": {"timestamp": "1784500000"}, "entity": [_vp_entity("T1", "2-PKM")]}
+    tu_feed = {"header": {"timestamp": _epoch(t0)}, "entity": [_tu_entity("T1", "2-PKM")]}
+    vp_feed = {"header": {"timestamp": _epoch(t0)}, "entity": [_vp_entity("T1", "2-PKM")]}
     ctx.store.ingest(tu_feed, vp_feed, cycle_time=t0)
 
-    empty_feed = {"header": {"timestamp": "1784500000"}, "entity": []}
     ghost_time = t0 + timedelta(seconds=COASTING_TIMEOUT_S + 10)  # ~10s before real_now
+    empty_feed = {"header": {"timestamp": _epoch(ghost_time)}, "entity": []}
     ctx.store.ingest(empty_feed, empty_feed, cycle_time=ghost_time)
 
     result = await get_trip(ctx, trip_id="T1")
@@ -231,14 +235,14 @@ async def test_get_trip_returns_ghost_evidence_for_a_fully_vanished_trip(tmp_pat
 async def test_get_line_status_reports_evidence_for_coasting_trips(tmp_path, sample_static_zip_bytes):
     ctx = _ctx(tmp_path, sample_static_zip_bytes)
     t0 = datetime.now(timezone.utc)
-    tu_feed = {"header": {"timestamp": "1784500000"}, "entity": [_tu_entity("T1", "2-PKM")]}
-    vp_feed = {"header": {"timestamp": "1784500000"}, "entity": [_vp_entity("T1", "2-PKM")]}
+    tu_feed = {"header": {"timestamp": _epoch(t0)}, "entity": [_tu_entity("T1", "2-PKM")]}
+    vp_feed = {"header": {"timestamp": _epoch(t0)}, "entity": [_vp_entity("T1", "2-PKM")]}
     ctx.store.ingest(tu_feed, vp_feed, cycle_time=t0)
 
     # TU still reports T1 (keeps its route_id in latest_snapshots) but VP
     # doesn't -- coasting, not yet ghost.
     coasting_time = t0 + timedelta(seconds=30)
-    ctx.store.ingest(tu_feed, {"header": {"timestamp": "1784500030"}, "entity": []}, cycle_time=coasting_time)
+    ctx.store.ingest(tu_feed, {"header": {"timestamp": _epoch(coasting_time)}, "entity": []}, cycle_time=coasting_time)
 
     result = await get_line_status(ctx, line_name="Pakenham")
 
