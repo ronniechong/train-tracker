@@ -179,7 +179,9 @@ services:
     user: "1000:1000"
     mem_limit: 512m
     memswap_limit: 512m
-    cpus: 0.5
+    # 0.5 wasn't enough once it also served the API: one busy cycle exhausted
+    # the quota and throttled request handling along with it.
+    cpus: 1
     tmpfs:
       - /tmp
     environment:
