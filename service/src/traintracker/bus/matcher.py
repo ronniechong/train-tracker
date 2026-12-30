@@ -128,20 +128,23 @@ class TripMatcher:
     poll. Unmatched trips are retried when a new index arrives."""
 
     def __init__(self) -> None:
-        self._current: BusIndex | None = None
-        self._previous: BusIndex | None = None
+        # One tuple: readers on the API's event loop never see a half-updated pair.
+        self._indexes: tuple[BusIndex | None, BusIndex | None] = (None, None)
         self._cache: dict[LiveTripRef, Match] = {}
 
     def set_indexes(self, current: BusIndex | None, previous: BusIndex | None) -> None:
-        self._current, self._previous = current, previous
+        self._indexes = (current, previous)
         # Matches hold a reference to the index they came from, which the
         # caller may be about to close.
         self._cache.clear()
 
     def match(self, ref: LiveTripRef) -> Match:
         found = self._cache.get(ref)
+        if found is not None and found.index is not None and found.index not in self._indexes:
+            # A request could cache a match on the retiring index mid-swap.
+            found = None
         if found is None:
-            found = self._cache[ref] = match_trip(ref, self._current, self._previous)
+            found = self._cache[ref] = match_trip(ref, *self._indexes)
         return found
 
     def prune(self, today: date) -> None:

@@ -1,5 +1,7 @@
+import asyncio
 import random
 import shutil
+import threading
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -100,6 +102,24 @@ async def test_trip_updates_failing_backs_off_slower_than_normal(first_polls, in
     loop, _, _ = _loop(replies, index_dir)
     assert not (await loop.run_cycle(now)).healthy
     assert loop.next_interval(now) >= 48
+
+
+async def test_applying_feeds_runs_off_the_event_loop(first_polls, index_dir, monkeypatch):
+    replies, now = first_polls
+    loop, _, _ = _loop(replies, index_dir)
+    release = threading.Event()
+
+    def slow_apply(self, feed, payload, at):
+        release.wait(timeout=10)
+        return True
+
+    monkeypatch.setattr(BusPollLoop, "_apply", slow_apply)
+    cycle = asyncio.create_task(loop.run_cycle(now))
+    await asyncio.sleep(0.1)  # let the cycle reach the blocking apply
+    # Would expire if the apply still ran on this loop.
+    await asyncio.wait_for(asyncio.sleep(0.2), timeout=2)
+    release.set()
+    assert (await asyncio.wait_for(cycle, timeout=15)).healthy
 
 
 async def test_a_rejected_key_stops_the_cycle(index_dir):

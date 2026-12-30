@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import random
 from collections.abc import Callable
@@ -53,19 +54,27 @@ class BusCycleResult:
 
 
 class IndexWatcher:
-    """Opens new index files as the nightly build drops them in."""
+    """Opens new index files as the nightly build drops them in.
+
+    A retired index stays open until the next check: a request in flight can
+    still be reading it. Only the poll worker calls `check`, never handlers.
+    """
 
     def __init__(self, index_dir: Path, on_change: Callable[[BusIndex | None, BusIndex | None], None]):
         self._dir = index_dir
         self._on_change = on_change
         self._open: dict[Path, BusIndex] = {}
         self._wanted: list[Path] = []
+        self._retired: list[BusIndex] = []
 
     @property
     def current(self) -> BusIndex | None:
         return self._open.get(self._wanted[0]) if self._wanted else None
 
     def check(self) -> bool:
+        for index in self._retired:
+            index.close()
+        self._retired = []
         wanted = index_files(self._dir)[:2]
         if wanted == self._wanted:
             return False
@@ -81,7 +90,7 @@ class IndexWatcher:
             self._close(opened, keep=self._open)
             raise
         retired, self._open, self._wanted = self._open, opened, wanted
-        self._close(retired, keep=opened)
+        self._retired = [index for path, index in retired.items() if path not in opened]
         logger.info("using timetable index %s", wanted[0].name if wanted else "none")
         return True
 
@@ -122,15 +131,9 @@ class BusPollLoop:
         self.view.set_index(current)
 
     async def run_cycle(self, now: datetime) -> BusCycleResult:
-        try:
-            self.indexes.check()
-        except Exception:
-            # Keep polling on the index already open.
-            logger.exception("could not open the newest timetable index")
-
-        succeeded: set[Feed] = set()
         auth_rejected = False
         lowest: int | None = None
+        payloads: dict[Feed, bytes] = {}
         for feed in FEEDS:
             try:
                 response = await self._gateway.fetch(feed)
@@ -144,8 +147,38 @@ class BusPollLoop:
                 continue
             for window in response.throttle:
                 lowest = window.remaining if lowest is None else min(lowest, window.remaining)
+            payloads[feed] = response.payload
+
+        # Everything after the fetches is synchronous and takes over a second
+        # at peak, so it runs in a worker thread: this loop also serves the
+        # API, and a blocked cycle showed up as request latency. Readers on
+        # the loop see each state field swap atomically (state, matcher and
+        # view all publish whole objects, never partial writes).
+        succeeded = await asyncio.to_thread(self._apply_cycle, payloads, now)
+        result = BusCycleResult(frozenset(succeeded), auth_rejected, lowest)
+        if result.healthy:
+            self.breaker.record_success(now, lowest)
+        else:
+            self.breaker.record_failure(now)
+        self._record(result, now)
+        return result
+
+    def _apply_cycle(self, payloads: dict[Feed, bytes], now: datetime) -> set[Feed]:
+        """The blocking half of a cycle, on a worker thread: index swap,
+        parsing, state and all writes to disk."""
+        try:
+            self.indexes.check()
+        except Exception:
+            # Keep polling on the index already open.
+            logger.exception("could not open the newest timetable index")
+
+        succeeded: set[Feed] = set()
+        for feed in FEEDS:
+            payload = payloads.get(feed)
+            if payload is None:
+                continue
             try:
-                applied = self._apply(feed, response.payload, now)
+                applied = self._apply(feed, payload, now)
             except DecodeError:
                 logger.warning("malformed payload on %s", feed.value)
                 self._metrics.fetch_failures.labels(feed=feed.value).inc()
@@ -154,7 +187,7 @@ class BusPollLoop:
             if applied:
                 self._metrics.record_feed_changed(feed, now)
                 if self._raw_buffer is not None:
-                    self._raw_buffer.record(feed.value, now, response.payload)
+                    self._raw_buffer.record(feed.value, now, payload)
             else:
                 self._metrics.stale_polls.labels(feed=feed.value).inc()
 
@@ -163,13 +196,9 @@ class BusPollLoop:
         self.view.refresh()
         if self._last_seen is not None:
             self._last_seen.record(self.state.buses.values(), now)
-        result = BusCycleResult(frozenset(succeeded), auth_rejected, lowest)
-        if result.healthy:
-            self.breaker.record_success(now, lowest)
-        else:
-            self.breaker.record_failure(now)
-        self._record(result, now)
-        return result
+        self._metrics.record_buses(self.state, now)
+        self._metrics.record_index(self.indexes.current, now)
+        return succeeded
 
     def _apply(self, feed: Feed, payload: bytes, now: datetime) -> bool:
         if feed is Feed.TRIP_UPDATES:
@@ -188,8 +217,6 @@ class BusPollLoop:
         self._metrics.backoff_active.set(self.breaker.backoff_active)
         if result.lowest_remaining is not None:
             self._metrics.rate_limit_remaining.set(result.lowest_remaining)
-        self._metrics.record_buses(self.state, now)
-        self._metrics.record_index(self.indexes.current, now)
 
     def next_interval(self, now: datetime, rng: random.Random | None = None) -> float:
         if self.breaker.backoff_active:

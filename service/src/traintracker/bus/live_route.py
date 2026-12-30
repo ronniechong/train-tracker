@@ -91,27 +91,32 @@ class RouteView:
 
     def __init__(self, state: BusState):
         self._state = state
-        self._index: BusIndex | None = None
-        self.catalogue: Catalogue | None = None
+        # Index and catalogue swap as one: a request never mixes generations.
+        self._current: tuple[BusIndex | None, Catalogue | None] = (None, None)
         self.timetable = lru_cache(maxsize=TIMETABLE_CACHE)(self._load_timetable)
         self.shape = lru_cache(maxsize=SHAPE_CACHE)(self._load_shape)
         self._by_trip_header: int | None = None
         self._predictions: dict[TripKey, tuple[StopPrediction, ...]] = {}
         self._cancelled: set[TripKey] = set()
 
+    @property
+    def catalogue(self) -> Catalogue | None:
+        return self._current[1]
+
     def set_index(self, index: BusIndex | None) -> None:
-        self._index = index
-        self.catalogue = Catalogue(index) if index else None
+        self._current = (index, Catalogue(index) if index else None)
         self.timetable.cache_clear()
         self.shape.cache_clear()
         self._by_trip_header = None
 
     @property
     def timetable_version(self) -> str:
-        return self._index.path.stem.removeprefix("bus-index-") if self._index else ""
+        index = self._current[0]
+        return index.path.stem.removeprefix("bus-index-") if index else ""
 
     def _load_shape(self, shape_id: str) -> Shape | None:
-        return self._index.shape(shape_id) if self._index else None
+        index = self._current[0]
+        return index.shape(shape_id) if index else None
 
     def _load_timetable(self, route: Route, direction: int) -> RouteTimetable:
         assert self.catalogue is not None
@@ -133,7 +138,8 @@ class RouteView:
         return (trip.trip_id, ref.start_date) if trip else None
 
     def _trip(self, ref: LiveTripRef) -> StaticTrip | None:
-        return trip_in(self._index, self._state.match(ref), ref) if self._index else None
+        index = self._current[0]
+        return trip_in(index, self._state.match(ref), ref) if index else None
 
     def predictions_fresh(self, now: datetime) -> bool:
         return now.timestamp() - self._state.trip_header <= FEED_STALE_S

@@ -119,7 +119,8 @@ class BusIndex:
     def __init__(self, path: Path):
         self.path = path
         # immutable: the builder only ever renames finished files into place.
-        self._db = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)
+        # Both the poll worker and request handlers query one connection.
+        self._db = sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True, check_same_thread=False)
         self._db.execute("PRAGMA cache_size = -8000")
         self._meta = dict(self._db.execute("SELECT key, value FROM meta"))
         if self._meta.get("schema_version") != str(SCHEMA_VERSION):
