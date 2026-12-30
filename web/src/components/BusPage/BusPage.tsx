@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
+import { DrawerToggle } from '../DrawerToggle/DrawerToggle'
 import { BusMapView } from '../MapView/BusMapView'
 import { BusStopPopup } from '../MapView/BusStopPopup'
 import { BusSidebar } from '../Sidebar/BusSidebar'
@@ -12,8 +13,6 @@ import { busMapData, busMarkers } from '../../map/busGeometry'
 import { BUS_AREA } from '../../map/busMapConfig'
 import type { BusRoute } from '../../api-types'
 import appStyles from '../../App.module.css'
-import { cx } from '../../lib/cx'
-import styles from './BusPage.module.css'
 
 function busPath(routeId: string, direction: number, stopId: string | null): string {
   const path = `/bus/${encodeURIComponent(routeId)}/${direction}`
@@ -28,7 +27,9 @@ export function BusPage() {
   const { routeId, direction: directionParam } = useParams()
   const [searchParams] = useSearchParams()
   const [theme, setTheme] = useTheme()
-  const [mapShown, setMapShown] = useState(false)
+  // Mobile off-canvas drawer over the map, same as the train page: the map
+  // is always the hero and the sidebar slides in behind the hamburger.
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [recenterRequest, setRecenterRequest] = useState<number | null>(null)
   const [selectedBusId, setSelectedBusId] = useState<string | null>(null)
   // Bus tracking, same state shape as the train page's: trackedBusId
@@ -70,6 +71,7 @@ export function BusPage() {
   function selectRoute(next: BusRoute): void {
     trackBusRouteSelect(next.id)
     setSelectedBusId(null)
+    setDrawerOpen(false)
     navigate(busPath(next.id, next.directions[0].id, null))
   }
 
@@ -111,21 +113,22 @@ export function BusPage() {
     const chosen = next === stopId ? null : next
     if (chosen === null && stopId === null) return
     if (chosen) trackEvent('select-bus-stop', `via ${source}`)
+    if (chosen && source !== 'map') setDrawerOpen(false)
     navigate(busPath(route.id, direction, chosen), { replace: true })
   }
 
   return (
-    <div className={cx(appStyles.shell, !mapShown && styles.listShown)}>
-      <button
-        type="button"
-        className={styles.viewToggle}
-        onClick={() => {
-          trackEvent(mapShown ? 'click-bus-show-stops' : 'click-bus-show-map')
-          setMapShown(!mapShown)
-        }}
-      >
-        {mapShown ? 'Show stops' : 'Show map'}
-      </button>
+    <div className={appStyles.shell}>
+      <DrawerToggle open={drawerOpen} onToggle={() => setDrawerOpen((prev) => !prev)} />
+      {drawerOpen && (
+        <div
+          className={appStyles.drawerBackdrop}
+          onClick={() => {
+            trackEvent('click-dismiss-drawer-backdrop')
+            setDrawerOpen(false)
+          }}
+        />
+      )}
       <BusSidebar
         routes={routes}
         routeId={routeId ?? null}
@@ -137,17 +140,19 @@ export function BusPage() {
         liveError={live.error}
         busCounts={new Map([...(live.data ?? [])].map(([id, body]) => [id, body.buses.length]))}
         stop={stop}
-        open={!mapShown}
+        open={drawerOpen}
         theme={theme}
         onThemeChange={setTheme}
         onSelectRoute={selectRoute}
         onClearRoute={clearRoute}
         onSelectDirection={selectDirection}
         onSelectStop={selectStop}
-        onRecenter={() => setRecenterRequest((n) => (n ?? 0) + 1)}
+        onRecenter={() => {
+          setRecenterRequest((n) => (n ?? 0) + 1)
+          setDrawerOpen(false)
+        }}
       />
       <BusMapView
-        className={styles.map}
         mapData={mapData}
         markers={markers}
         routeId={route?.id ?? null}

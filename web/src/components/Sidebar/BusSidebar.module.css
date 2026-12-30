@@ -71,19 +71,9 @@
   margin-top: var(--space-2);
 }
 
-/* Phones: a full-width page rather than a drawer over the map. */
+/* Phones: same off-canvas drawer as the train page (Sidebar.module.css),
+   so the list isn't inner-scrolled -- the whole drawer scrolls instead. */
 @media (max-width: 768px) {
-  .sidebar.sidebar {
-    width: 100%;
-    box-sizing: border-box;
-    padding-bottom: 7rem;
-    transition: none;
-  }
-
-  .closed {
-    visibility: hidden;
-  }
-
   .stops {
     max-height: none;
   }

@@ -274,7 +274,7 @@ export function BusSidebar({
   const stopsById = new Map(detail?.stops.map((s) => [s.stop_id, s]))
 
   return (
-    <aside className={cx(sidebarStyles.sidebar, styles.sidebar, open && sidebarStyles.open, !open && styles.closed)}>
+    <aside className={cx(sidebarStyles.sidebar, styles.sidebar, open && sidebarStyles.open)}>
       <Header
         theme={theme} onThemeChange={onThemeChange} tabs={navTabs} activeTabId="bus"
         tagline="Tracking buses, almost real-time 😅"
