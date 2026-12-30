@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { Header } from '../Header'
 import { Section, Placeholder } from '../Section'
 import { SearchBox } from '../Search/SearchBox'
@@ -140,6 +140,9 @@ function StopRow({ stop, selected, live, variation, index, onClick }: {
   onClick: () => void
 }) {
   const arrivals = live ? arrivalsAt(live, variation, index) : []
+  const nextIndex = arrivals.findIndex(isStopping)
+  const next = nextIndex >= 0 ? describeArrival(arrivals[nextIndex], live!.generated_at) : null
+  const later = arrivals.filter((_, i) => i !== nextIndex)
   return (
     <li>
       <button type="button" className={cx(list.row, selected && list.highlighted)} aria-pressed={selected} onClick={onClick}>
@@ -147,22 +150,30 @@ function StopRow({ stop, selected, live, variation, index, onClick }: {
           <StopTitle stop={stop} />
           <span className={styles.times}>
             {arrivals.length === 0 && live && <span className={panel.trainMeta}>None in 90 min</span>}
-            {/* Each slot pairs its timetable time with that trip's own
-                likely range below it -- every live arrival carries one,
-                so a separate range line under all three times reads as
-                an orphan. */}
-            {arrivals.map((a) => {
-              const text = describeArrival(a, live!.generated_at)
-              return (
-                <span key={`${a.service_date}:${a.trip_id}:${a.stop_index}`} className={styles.slot}>
-                  <span>
-                    {text.time}
-                    {!isStopping(a) && <span className={panel.cancelledBadge}> {text.badge}</span>}
-                  </span>
-                  {text.estimate && <span className={styles.slotEstimate}>{text.estimate}</span>}
-                </span>
-              )
-            })}
+            {/* The next bus pairs its timetable time with its own likely
+                range; later trips stay as plain times (their ranges are in
+                the stop's arrivals panel). */}
+            {next && (
+              <span className={styles.slot}>
+                <span>{next.time}</span>
+                {next.estimate && <span className={styles.slotEstimate}>{next.estimate}</span>}
+              </span>
+            )}
+            {later.length > 0 && (
+              <span className={styles.later}>
+                {next ? 'then ' : ''}
+                {later.map((a, i) => {
+                  const text = describeArrival(a, live!.generated_at)
+                  return (
+                    <Fragment key={`${a.service_date}:${a.trip_id}:${a.stop_index}`}>
+                      {i > 0 && ', '}
+                      {text.time}
+                      {!isStopping(a) && <span className={panel.cancelledBadge}> {text.badge}</span>}
+                    </Fragment>
+                  )
+                })}
+              </span>
+            )}
           </span>
         </span>
       </button>

@@ -54,9 +54,14 @@
   flex-direction: column;
 }
 
-.slotEstimate {
+.slotEstimate,
+.later {
   color: var(--color-text-dim);
   font-size: var(--font-size-xs);
+}
+
+.later {
+  align-self: flex-start;
 }
 
 .variation {
