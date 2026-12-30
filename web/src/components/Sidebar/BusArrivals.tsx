@@ -35,9 +35,8 @@ export function BusArrivals({ route, arrivals, now }: { route: BusRoute; arrival
                 <span className={panel.scheduleHeadsign} title={arrival.destination}>{shortPlaceName(arrival.destination)}</span>
               )}
               <span className={panel.scheduleTime}>{text.time}</span>
-              {compact && <span className={styles.inlineDetail}>{detail}</span>}
               <span className={BADGE_CLASS[arrival.state]}>{text.badge}</span>
-              {!compact && detail && <span className={styles.arrivalDetail}>{detail}</span>}
+              {detail && <span className={styles.arrivalDetail}>{detail}</span>}
             </li>
           )
         })}

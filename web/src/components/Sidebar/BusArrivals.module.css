@@ -13,10 +13,3 @@
 .compact.compact {
   grid-template-columns: auto 1fr auto;
 }
-
-.inlineDetail {
-  align-self: center;
-  color: var(--color-text-dim);
-  font-size: var(--font-size-xs);
-  line-height: 1.25;
-}
