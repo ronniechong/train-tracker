@@ -177,9 +177,12 @@ div.train-marker:hover {
   padding: 0.35rem 0.55rem;
   font-size: var(--font-size-xs);
   line-height: 1.35;
-  /* Long rows (bus stop names are street pairs like "X St/Y Rd") wrap at a
-     bound instead of making the tooltip wider than the viewport. Short
-     train rows still render single-line, same as before. */
+  /* `max-content` sizing keeps the abspos tooltip as wide as its longest
+     row -- plain shrink-to-fit would squeeze it against the marker-sized
+     containing block and collapse it to its longest word. Long rows (bus
+     stop names are street pairs like "X St/Y Rd") wrap at the bound
+     instead of overrunning the viewport. */
+  width: max-content;
   max-width: 18rem;
   white-space: normal;
   overflow-wrap: break-word;
