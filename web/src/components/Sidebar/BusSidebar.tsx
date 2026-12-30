@@ -12,7 +12,6 @@ import { shortPlaceName } from '../../lib/busNames'
 import { routeLabel, searchBusRoutes } from '../../lib/busSearch'
 import { busVariations, type BusVariation } from '../../lib/busVariations'
 import { cx } from '../../lib/cx'
-import { formatTime } from '../../lib/formatTime'
 import { haversineM } from '../../lib/geo'
 import { directionColor } from '../../map/busGeometry'
 import { BusArrivals } from './BusArrivals'
@@ -141,8 +140,6 @@ function StopRow({ stop, selected, live, variation, index, onClick }: {
   onClick: () => void
 }) {
   const arrivals = live ? arrivalsAt(live, variation, index) : []
-  const upcoming = arrivals.find(isStopping)
-  const next = upcoming && describeArrival(upcoming, live!.generated_at)
   return (
     <li>
       <button type="button" className={cx(list.row, selected && list.highlighted)} aria-pressed={selected} onClick={onClick}>
@@ -150,14 +147,23 @@ function StopRow({ stop, selected, live, variation, index, onClick }: {
           <StopTitle stop={stop} />
           <span className={styles.times}>
             {arrivals.length === 0 && live && <span className={panel.trainMeta}>None in 90 min</span>}
-            {arrivals.map((a) => (
-              <span key={`${a.service_date}:${a.trip_id}:${a.stop_index}`}>
-                {formatTime(a.scheduled_at)}
-                {!isStopping(a) && <span className={panel.cancelledBadge}> {describeArrival(a, live!.generated_at).badge}</span>}
-              </span>
-            ))}
+            {/* Each slot pairs its timetable time with that trip's own
+                likely range below it -- every live arrival carries one,
+                so a separate range line under all three times reads as
+                an orphan. */}
+            {arrivals.map((a) => {
+              const text = describeArrival(a, live!.generated_at)
+              return (
+                <span key={`${a.service_date}:${a.trip_id}:${a.stop_index}`} className={styles.slot}>
+                  <span>
+                    {text.time}
+                    {!isStopping(a) && <span className={panel.cancelledBadge}> {text.badge}</span>}
+                  </span>
+                  {text.estimate && <span className={styles.slotEstimate}>{text.estimate}</span>}
+                </span>
+              )
+            })}
           </span>
-          {next?.estimate && <span className={list.identity}>{next.estimate}</span>}
         </span>
       </button>
     </li>

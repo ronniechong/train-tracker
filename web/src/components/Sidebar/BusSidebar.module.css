@@ -45,8 +45,18 @@
 .times {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 0.7rem;
+  gap: 0.15rem 0.7rem;
   font-variant-numeric: tabular-nums;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+}
+
+.slotEstimate {
+  color: var(--color-text-dim);
+  font-size: var(--font-size-xs);
 }
 
 .variation {
