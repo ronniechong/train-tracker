@@ -69,7 +69,7 @@ function buildTrainPopupContent(
   const nextStop = nextStopLabel(train)
   if (nextStop) {
     const nextStopRow = document.createElement('div')
-    nextStopRow.className = 'train-popup-identity'
+    nextStopRow.className = 'train-popup-identity train-popup-identity--wrap'
     nextStopRow.textContent = nextStop
     content.append(nextStopRow)
   }

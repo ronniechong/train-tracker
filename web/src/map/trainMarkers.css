@@ -177,7 +177,12 @@ div.train-marker:hover {
   padding: 0.35rem 0.55rem;
   font-size: var(--font-size-xs);
   line-height: 1.35;
-  white-space: nowrap;
+  /* Long rows (bus stop names are street pairs like "X St/Y Rd") wrap at a
+     bound instead of making the tooltip wider than the viewport. Short
+     train rows still render single-line, same as before. */
+  max-width: 18rem;
+  white-space: normal;
+  overflow-wrap: break-word;
   opacity: 0;
   visibility: hidden;
   transition: opacity 0.15s ease;
