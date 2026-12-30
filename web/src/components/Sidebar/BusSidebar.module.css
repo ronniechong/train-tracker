@@ -24,6 +24,13 @@
   justify-content: flex-start;
 }
 
+.directionAlt {
+  display: block;
+  color: var(--color-text-dim);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-normal);
+}
+
 .grow {
   flex: 1;
 }

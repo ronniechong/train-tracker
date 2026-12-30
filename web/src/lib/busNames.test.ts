@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { placeName, routeNameParts, stopNameParts } from './busNames'
+import { placeName, routeNameParts, shortPlaceName, stopNameParts } from './busNames'
 
 it('drops an unfinished bracket from a destination', () => {
   expect(placeName('Deakin University (')).toBe('Deakin University')
   expect(placeName('Mall (via Hospital) (vi')).toBe('Mall (via Hospital)')
   expect(placeName('Station (via Mall)')).toBe('Station (via Mall)')
+})
+
+it('shortens the long place suffixes', () => {
+  expect(shortPlaceName('Chelsea Railway Station')).toBe('Chelsea Station')
+  expect(shortPlaceName('Airport West Shopping Centre')).toBe('Airport West SC')
+  expect(shortPlaceName('La Trobe University')).toBe('La Trobe Uni')
+  expect(shortPlaceName('Glen Waverley Station')).toBe('Glen Waverley Station')
+  expect(shortPlaceName('Deakin University (')).toBe('Deakin Uni')
 })
 
 describe('routeNameParts', () => {

@@ -3,6 +3,18 @@ export function placeName(destination: string): string {
   return destination.replace(/\s*\([^)]*$/, '')
 }
 
+/** The long suffixes PTV puts on places, shortened for display. */
+const LONG_PLACE: [RegExp, string][] = [
+  [/\brailway station\b/gi, 'Station'],
+  [/\bshopping centre\b/gi, 'SC'],
+  [/\buniversity\b/gi, 'Uni'],
+]
+
+/** placeName plus the display shortening above. */
+export function shortPlaceName(destination: string): string {
+  return LONG_PLACE.reduce((name, [re, sub]) => name.replace(re, sub), placeName(destination))
+}
+
 export interface RouteNameParts {
   main: string
   via: string | null

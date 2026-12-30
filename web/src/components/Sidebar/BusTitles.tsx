@@ -1,5 +1,5 @@
 import type { BusRoute, BusStop } from '../../api-types'
-import { routeNameParts, stopNameParts } from '../../lib/busNames'
+import { routeNameParts, shortPlaceName, stopNameParts } from '../../lib/busNames'
 import { cx } from '../../lib/cx'
 import styles from './BusTitles.module.css'
 
@@ -9,8 +9,8 @@ export function RouteTitle({ route, heading = false }: { route: BusRoute; headin
     <span className={cx(styles.routeTitle, heading && styles.heading)}>
       <span className={styles.routeNumber}>{route.number}</span>{' '}
       <span className={styles.titleText}>
-        <span className={styles.titleMain}>{main}</span>{' '}
-        {via && <span className={styles.titleSub}>via {via}</span>}{' '}
+        <span className={styles.titleMain}>{shortPlaceName(main)}</span>{' '}
+        {via && <span className={styles.titleSub}>via {shortPlaceName(via)}</span>}{' '}
         {labels.map((label) => <span key={label} className={styles.label}>{label}</span>)}
       </span>
     </span>

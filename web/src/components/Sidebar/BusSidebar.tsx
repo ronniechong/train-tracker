@@ -8,7 +8,7 @@ import type { Theme } from '../../hooks/useTheme'
 import type { BusLive, BusRoute, BusRouteDetail, BusStop } from '../../api-types'
 import { trackEvent } from '../../lib/analytics'
 import { arrivalsAt, describeArrival, isStopping, serviceChanges } from '../../lib/busArrival'
-import { placeName } from '../../lib/busNames'
+import { shortPlaceName } from '../../lib/busNames'
 import { routeLabel, searchBusRoutes } from '../../lib/busSearch'
 import { busVariations, type BusVariation } from '../../lib/busVariations'
 import { cx } from '../../lib/cx'
@@ -36,8 +36,12 @@ function day(date: string): string {
   return dayFormatter.format(new Date(`${date}T00:00:00`))
 }
 
-function towards(destinations: string[]): string {
-  return [...new Set(destinations.map(placeName))].slice(0, 2).join(' / ')
+// destinations come commonest-first: [0] is the direction's real terminus,
+// the rest are short-turn ends, shown as secondary "also" text rather than
+// joined like co-destinations.
+function towards(destinations: string[]): { primary: string; variants: string[] } {
+  const [primary = '', ...variants] = [...new Set(destinations.map(shortPlaceName))]
+  return { primary, variants }
 }
 
 function PanelHeader({ title, clearLabel, onClear }: { title: ReactNode; clearLabel: string; onClear: () => void }) {
@@ -57,7 +61,9 @@ function Directions({ route, direction, counts, onSelect }: {
 }) {
   return (
     <ul className={styles.directions}>
-      {route.directions.map((d) => (
+      {route.directions.map((d) => {
+        const { primary, variants } = towards(d.destinations)
+        return (
         <li key={d.id}>
           <button
             type="button"
@@ -66,13 +72,22 @@ function Directions({ route, direction, counts, onSelect }: {
             onClick={() => onSelect(d.id)}
           >
             <span className={panel.swatch} style={{ backgroundColor: directionColor(d.id) }} />
-            <span className={styles.grow}>To {towards(d.destinations)}</span>
+            <span className={styles.grow}>
+              To {primary}
+              {variants.length > 0 && (
+                <span className={styles.directionAlt} title={variants.join(', ')}>
+                  also {variants.slice(0, 2).join(', ')}
+                  {variants.length > 2 && ` +${variants.length - 2} more`}
+                </span>
+              )}
+            </span>
             {counts.has(d.id) && (
               <span className={panel.trainMeta}>{counts.get(d.id)} {counts.get(d.id) === 1 ? 'bus' : 'buses'}</span>
             )}
           </button>
         </li>
-      ))}
+        )
+      })}
     </ul>
   )
 }
