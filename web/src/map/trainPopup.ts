@@ -44,7 +44,7 @@ function createSwatch(color: string): SVGSVGElement {
 function buildTrainPopupContent(
   train: Train, routesById: ReadonlyMap<string, Route>, isTracked: boolean,
   onToggleTrack: (() => void) | undefined, onRequestDelayPrediction: (() => void) | undefined,
-  delayPrediction: DelayPredictionState | undefined,
+  delayPrediction: DelayPredictionState | undefined, vehicleLabel: string,
 ): HTMLElement {
   const content = document.createElement('div')
   content.className = 'train-popup-content'
@@ -101,7 +101,7 @@ function buildTrainPopupContent(
     const button = document.createElement('button')
     button.type = 'button'
     button.className = isTracked ? 'train-popup-button train-popup-button--untrack' : 'train-popup-button'
-    button.textContent = isTracked ? 'Untrack this train' : 'Track this train'
+    button.textContent = isTracked ? `Untrack this ${vehicleLabel}` : `Track this ${vehicleLabel}`
     button.addEventListener('click', (event) => {
       event.stopPropagation()
       onToggleTrack()
@@ -146,7 +146,7 @@ export interface TrainPopupManager {
 }
 
 export function createTrainPopupManager(
-  map: maplibregl.Map, routesById: ReadonlyMap<string, Route>,
+  map: maplibregl.Map, routesById: ReadonlyMap<string, Route>, vehicleLabel = 'train',
 ): TrainPopupManager {
   const popup = new maplibregl.Popup({
     className: 'train-popup',
@@ -162,7 +162,7 @@ export function createTrainPopupManager(
         return
       }
       const content = buildTrainPopupContent(
-        train, routesById, isTracked, onToggleTrack, onRequestDelayPrediction, delayPrediction,
+        train, routesById, isTracked, onToggleTrack, onRequestDelayPrediction, delayPrediction, vehicleLabel,
       )
       popup.setLngLat([train.longitude, train.latitude]).setDOMContent(content).addTo(map)
     },

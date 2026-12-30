@@ -28,6 +28,15 @@ interface BusMapViewProps {
   selectedBusId: string | null
   onBusClick: (id: string) => void
   onStopClick: (stopId: string | null) => void
+  // Bus tracking mirrors the train map's: trackedBusId marks the followed
+  // trip (ring/glow via the marker manager), isFollowing gates the camera
+  // follow, manual pan/zoom pauses following until the resume CTA.
+  trackedBusId: string | null
+  isFollowing: boolean
+  onToggleTrack: (id: string) => void
+  onBusRemoved: (id: string) => void
+  onUserMapInteraction: () => void
+  onResumeTracking: () => void
   theme: Theme
   recenterRequest: number | null
 }
@@ -41,7 +50,9 @@ function replaceAll<V>(target: Map<string, V>, source: Iterable<readonly [string
  * popups. Those keep the lookup maps they are given, so the maps are refilled
  * rather than replaced. */
 export function BusMapView({
-  className, mapData, markers, routeId, stop, stopPopup, selectedBusId, onBusClick, onStopClick, theme, recenterRequest,
+  className, mapData, markers, routeId, stop, stopPopup, selectedBusId, onBusClick, onStopClick,
+  trackedBusId, isFollowing, onToggleTrack, onBusRemoved, onUserMapInteraction, onResumeTracking,
+  theme, recenterRequest,
 }: BusMapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
@@ -56,6 +67,10 @@ export function BusMapView({
   onBusClickRef.current = onBusClick
   const onStopClickRef = useRef(onStopClick)
   onStopClickRef.current = onStopClick
+  const onBusRemovedRef = useRef(onBusRemoved)
+  onBusRemovedRef.current = onBusRemoved
+  const onUserMapInteractionRef = useRef(onUserMapInteraction)
+  onUserMapInteractionRef.current = onUserMapInteraction
   const appliedThemeRef = useRef(theme)
   const [loaded, setLoaded] = useState(false)
 
@@ -71,13 +86,17 @@ export function BusMapView({
       controller.addGeometryLayers(map, NONE_HIDDEN)
       controller.registerStationInteractions(map, (id) => onStopClickRef.current(id))
       markerManagerRef.current = createTrainMarkerManager(
-        map, routesByIdRef.current, (id) => onBusClickRef.current(id), () => {},
+        map, routesByIdRef.current, (id) => onBusClickRef.current(id), (id) => onBusRemovedRef.current(id),
       )
-      busPopupRef.current = createTrainPopupManager(map, routesByIdRef.current)
+      busPopupRef.current = createTrainPopupManager(map, routesByIdRef.current, 'bus')
       stopPopupRef.current = new maplibregl.Popup({
         className: 'station-popup', closeButton: false, closeOnClick: false, focusAfterOpen: false,
         maxWidth: 'none', offset: 10,
       }).setDOMContent(stopPopupElement)
+      // Same deliberate choice as the train map: programmatic zooms
+      // (stop fly, geometry fit) also pause following.
+      map.on('dragstart', () => onUserMapInteractionRef.current())
+      map.on('zoomstart', () => onUserMapInteractionRef.current())
       setLoaded(true)
     })
 
@@ -117,10 +136,25 @@ export function BusMapView({
   useEffect(() => {
     if (!loaded) return
     replaceAll(routesByIdRef.current, markers.routesById)
-    markerManagerRef.current?.sync(markers.trains, NONE_HIDDEN, false, null)
+    markerManagerRef.current?.sync(markers.trains, NONE_HIDDEN, false, trackedBusId)
     const bus = selectedBusId ? (markers.trains.get(selectedBusId) ?? null) : null
-    busPopupRef.current?.sync(selectedBusId, bus, false, undefined, undefined, undefined)
-  }, [loaded, markers, selectedBusId])
+    busPopupRef.current?.sync(
+      selectedBusId, bus, selectedBusId === trackedBusId,
+      () => {
+        if (selectedBusId) onToggleTrack(selectedBusId)
+      },
+      undefined, undefined,
+    )
+  }, [loaded, markers, selectedBusId, trackedBusId, onToggleTrack])
+
+  // Sat-nav-style camera follow, same as the train map: pan-only easeTo on
+  // every position update while isFollowing holds.
+  useEffect(() => {
+    if (!loaded || !mapRef.current || !trackedBusId || !isFollowing) return
+    const bus = markers.trains.get(trackedBusId)
+    if (!bus || bus.latitude === null || bus.longitude === null) return
+    mapRef.current.easeTo({ center: [bus.longitude, bus.latitude], duration: 400 })
+  }, [loaded, trackedBusId, isFollowing, markers])
 
   useEffect(() => {
     if (!loaded || !mapRef.current || appliedThemeRef.current === theme) return
@@ -133,6 +167,11 @@ export function BusMapView({
     <main className={cx(styles.mapContainer, styles.busMap, className)}>
       <div ref={containerRef} className={styles.map} />
       <LoadingOverlay visible={!loaded} />
+      {trackedBusId && !isFollowing && (
+        <button type="button" className={styles.resumeTrackingButton} onClick={onResumeTracking}>
+          Recenter &amp; resume tracking
+        </button>
+      )}
       {createPortal(stopPopup, stopPopupElement)}
     </main>
   )

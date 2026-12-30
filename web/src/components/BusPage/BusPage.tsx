@@ -31,6 +31,12 @@ export function BusPage() {
   const [mapShown, setMapShown] = useState(false)
   const [recenterRequest, setRecenterRequest] = useState<number | null>(null)
   const [selectedBusId, setSelectedBusId] = useState<string | null>(null)
+  // Bus tracking, same state shape as the train page's: trackedBusId
+  // survives while the bus stays in the feed (the marker manager's removal
+  // callback clears it), isFollowing pauses on manual pan/zoom until the
+  // resume CTA.
+  const [trackedBusId, setTrackedBusId] = useState<string | null>(null)
+  const [isFollowingBus, setIsFollowingBus] = useState(false)
 
   const routes = useBusRoutes(enabled)
   const route = routes.data?.find((r) => r.id === routeId) ?? null
@@ -78,6 +84,26 @@ export function BusPage() {
     if (!route || next === direction) return
     trackEvent('select-bus-direction')
     navigate(busPath(route.id, next, null))
+  }
+
+  function handleToggleTrackBus(id: string): void {
+    if (trackedBusId === id) {
+      setTrackedBusId(null)
+      setIsFollowingBus(false)
+    } else {
+      setTrackedBusId(id)
+      setIsFollowingBus(true)
+    }
+    setSelectedBusId(null)
+  }
+
+  // The marker manager reports every marker teardown -- a route or
+  // direction change rebuilds the marker set, so this also untracks a bus
+  // left behind by either.
+  function handleBusRemoved(id: string): void {
+    if (id !== trackedBusId) return
+    setTrackedBusId(null)
+    setIsFollowingBus(false)
   }
 
   function selectStop(next: string | null, source: 'list' | 'map' | 'closest'): void {
@@ -133,6 +159,12 @@ export function BusPage() {
           if (id === null) setSelectedBusId(null)
           selectStop(id, 'map')
         }}
+        trackedBusId={trackedBusId}
+        isFollowing={isFollowingBus}
+        onToggleTrack={handleToggleTrackBus}
+        onBusRemoved={handleBusRemoved}
+        onUserMapInteraction={() => setIsFollowingBus(false)}
+        onResumeTracking={() => setIsFollowingBus(true)}
         theme={theme}
         recenterRequest={recenterRequest}
       />
