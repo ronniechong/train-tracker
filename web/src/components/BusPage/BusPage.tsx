@@ -157,7 +157,7 @@ export function BusPage() {
         markers={markers}
         routeId={route?.id ?? null}
         stop={stop}
-        stopPopup={route && stop && <BusStopPopup stop={stop} route={route} live={live.data?.get(direction) ?? null} />}
+        stopPopup={route && stop && <BusStopPopup stop={stop} route={route} live={live.data} direction={direction} />}
         selectedBusId={selectedBusId}
         onBusClick={(id) => setSelectedBusId((prev) => (prev === id ? null : id))}
         onStopClick={(id) => {

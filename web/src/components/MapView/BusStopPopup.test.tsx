@@ -16,9 +16,9 @@ function arrival(trip: string, destination: string): BusArrival {
   }
 }
 
-function show(arrivals: BusArrival[]) {
-  const live = { generated_at: '2026-01-05T01:00:00Z', stops: [{ stop_id: 's', arrivals }] } as unknown as BusLive
-  render(<BusStopPopup stop={STOP} route={ROUTE} live={live} />)
+function show(arrivals: BusArrival[], live?: Map<number, BusLive>) {
+  const body = live ?? new Map([[0, { generated_at: '2026-01-05T01:00:00Z', stops: [{ stop_id: 's', arrivals }] } as unknown as BusLive]])
+  render(<BusStopPopup stop={STOP} route={ROUTE} live={body} direction={0} />)
 }
 
 it('says when a bus skips the stop', () => {
@@ -45,4 +45,15 @@ it('names each destination when they differ', () => {
 it('says when nothing is due', () => {
   show([])
   expect(screen.getByText('No buses in the next 90 minutes.')).toBeInTheDocument()
+})
+
+it('groups arrivals under each direction heading', () => {
+  const body = new Map([
+    [0, { generated_at: '2026-01-05T01:00:00Z', stops: [{ stop_id: 's', arrivals: [arrival('a', 'Mall')] }] } as unknown as BusLive],
+    [1, { generated_at: '2026-01-05T01:00:00Z', stops: [{ stop_id: 's', arrivals: [arrival('b', 'Depot')] }] } as unknown as BusLive],
+  ])
+  show([], body)
+  expect(screen.getByText('7 to Mall')).toBeInTheDocument()
+  expect(screen.getByText('7 to Depot')).toBeInTheDocument()
+  expect(screen.queryByText('No buses in the next 90 minutes.')).not.toBeInTheDocument()
 })
