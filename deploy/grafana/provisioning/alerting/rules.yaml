@@ -62,6 +62,10 @@ groups:
         title: "Feed header stale (and not a backoff episode)"
         condition: C
         for: 5m
+        # A flapping upstream feed (freeze -> one tick -> refreeze) otherwise
+        # emits a RESOLVED then a fresh FIRING per wobble; keep firing through
+        # dips so one episode = one alert, resolved only after a real recovery.
+        keepFiringFor: 10m
         labels:
           severity: critical
           project: train-tracker
