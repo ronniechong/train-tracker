@@ -608,6 +608,7 @@ groups:
         title: "Bus feed header stale"
         condition: C
         for: 5m
+        keepFiringFor: 10m
         labels:
           severity: warning
           project: train-tracker
